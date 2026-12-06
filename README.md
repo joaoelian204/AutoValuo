@@ -2,6 +2,14 @@
 
 Sistema completo con Machine Learning para predecir precios de vehículos usados.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Estimación del precio de un vehículo en AutoValúo" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://valora-auto.vercel.app/"><b>🌐 Ver la demo en vivo</b></a>
+</p>
+
 ## 🚀 Stack Tecnológico
 
 - **Backend:** Python + Flask + Scikit-learn (Machine Learning)
