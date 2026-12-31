@@ -149,7 +149,7 @@ def ecuador(patiotuerca_2023, patiotuerca_2022, autocosmos_2022, names: ModelNam
     rows["km"] = pd.to_numeric(rows.km, errors="coerce")
     rows["year"] = pd.to_numeric(rows.year, errors="coerce")
     rows["brand"], rows["text"] = rows.brand.map(brand_key), rows.text.map(clean)
-    rows = rows[rows.price.between(1500, 200000) & (rows.year <= rows.listed + 1) & (rows.year >= 1995)]
+    rows = rows[rows.price.between(1500, 200000) & (rows.year <= rows.listed + 1) & (rows.year >= 1985)]
     rows["age"] = (rows.listed - rows.year).clip(lower=0)
     # A ten-year-old car with 180 km is a typing mistake
     rows.loc[(rows.km < 500 * rows.age.clip(lower=1)) | (rows.km > 600000), "km"] = None
@@ -160,4 +160,6 @@ def ecuador(patiotuerca_2023, patiotuerca_2022, autocosmos_2022, names: ModelNam
     out["year"] = out.year.astype(int)
     out["version"] = out.version.replace("", "ESTANDAR")
     out["model"] = one_spelling(out)
+    # The same car, announced twice under two versions
+    out = out[~out.duplicated(["brand", "model", "year", "km", "price"]) | out.km.isna()]
     return out[COLUMNS + ["km", "listed", "age"]].sort_values(["brand", "model", "year", "price"], ignore_index=True)

@@ -20,7 +20,7 @@ import pandas as pd
 
 from . import bodies, parsers, sources
 from .common import ModelNames, brand_key, clean, pretty
-from .training import (LayeredModel, add_features, error_summary, extra_km, hidden_adverts_test,
+from .training import (OLDEST, LayeredModel, add_features, error_summary, errors_by_group, extra_km, hidden_adverts_test,
                        hidden_versions_test, km_slope, typical_km)
 
 ROOT = Path(__file__).parent.parent
@@ -73,7 +73,8 @@ def read_country(country: str, folder: Path) -> tuple[pd.DataFrame, dict]:
         rows = pd.read_csv(LISTINGS / "ecuador.csv.gz")
         bodies.learn(rows)
         rows["body"] = bodies.fill(rows)
-        return rows, {"date": "2023-02", "url": "https://www.kaggle.com/datasets/joshuastay/ecuador-used-cars-dataset"}
+        rows = rows.groupby(["brand", "model"], group_keys=False)[rows.columns.tolist()].apply(without_stray_years)
+        return rows.reset_index(drop=True), {"date": "2023-02", "url": "https://www.kaggle.com/datasets/joshuastay/ecuador-used-cars-dataset"}
     found = getattr(sources, country)(folder)
     if country == "chile":
         rows = parsers.chile(found["file"])
@@ -93,6 +94,29 @@ def read_country(country: str, folder: Path) -> tuple[pd.DataFrame, dict]:
         bodies.learn(rows)
     rows["body"] = bodies.fill(rows, sure=country == "chile")
     return rows, {"date": found["date"], "url": found["url"]}
+
+
+def without_stray_years(cars: pd.DataFrame) -> pd.DataFrame:
+    """One "2010" advert of a car that ended in 2004 is a typing mistake."""
+    while len(cars) > 4:
+        last, before = cars.year.nlargest(2)
+        if last - before < 4:
+            break
+        cars = cars[cars.year < last]
+    return cars
+
+
+def join_twins(rows: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """In Ecuador, Chevrolet and Suzuki sold the same cars (Forsa, Vitara, Jimny).
+
+    They are learnt together, under the brand with more adverts."""
+    both = rows[rows.brand.isin(["CHEVROLET", "SUZUKI"])]
+    brands = both.groupby("model").brand.agg(["nunique", lambda b: b.mode().iloc[0]])
+    main = brands[brands["nunique"] == 2].iloc[:, 1].to_dict()
+    shared = rows.brand.isin(["CHEVROLET", "SUZUKI"]) & rows.model.isin(main)
+    rows = rows.assign(brand=rows.model.map(main).where(shared, rows.brand))
+    other = {"CHEVROLET": "SUZUKI", "SUZUKI": "CHEVROLET"}
+    return rows, {f"{pretty(other[b])}|{pretty(m)}": pretty(b) for m, b in main.items()}
 
 
 # --- training ------------------------------------------------------------
@@ -130,16 +154,21 @@ def learn_kilometres() -> dict:
 def train(country: str, rows: pd.DataFrame, info: dict, km: dict) -> dict:
     about = ABOUT[country]
     year = int(info["date"][:4])
+    twins = {}
+    if about["kind"] == "adverts":
+        rows, twins = join_twins(rows)
     target = np.log(rows.price)
     errors, slopes = {}, json.loads((ROOT / "data" / "kilometres.json").read_text())
     if about["kind"] == "adverts":
-        cars = add_features(rows, rows.age)
+        cars = add_features(rows, rows.age.clip(upper=OLDEST))
         miss = hidden_adverts_test(cars, target)
         slope = km_slope(rows, pd.Series(miss, index=rows.index), km["usual"])
         extra = slope * extra_km(rows, km["usual"]).fillna(0)
         # The model learns the price at the usual kilometres
         target = target - extra
-        errors["guessed"] = errors["known"] = error_summary(hidden_adverts_test(cars, target))
+        miss = hidden_adverts_test(cars, target)
+        errors["guessed"] = errors["known"] = error_summary(miss)
+        errors["groups"] = errors_by_group(miss, rows.age, cars.groupby("key").price.transform("size"))
         model = LayeredModel(use_versions=True).fit(cars, target)
     else:
         cars = add_features(rows, year - rows.year)
@@ -152,12 +181,17 @@ def train(country: str, rows: pd.DataFrame, info: dict, km: dict) -> dict:
         together = lambda k: float(np.sign(street[k]) * np.hypot(street[k], versions[k]))
         errors["guessed"] = {k: round(together(k), 4) for k in ("typical", "low", "high")}
         model = LayeredModel().fit(cars, target)
+    tree = car_tree(rows, about["kind"])
+    for twin, brand in twins.items():
+        name, car = twin.split("|")
+        if car in tree.get(brand, {}):
+            tree.setdefault(name, {})[car] = tree[brand][car]
     return {
         "info": {**about, **info, "year": year, "rows": len(rows), "brands": int(rows.brand.nunique()),
                  "models": int(cars.key.nunique())},
         "model": model.export(), "errors": errors,
         "km": {"slope": round(slope, 4), "usual": km["usual"]},
-        "cars": car_tree(rows, about["kind"]),
+        "cars": tree, "twins": twins,
         "curves": curves(rows, cars, about["kind"]),
     }
 

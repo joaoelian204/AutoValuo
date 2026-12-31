@@ -13,6 +13,8 @@ from statistics import median
 
 DATA = Path(__file__).parent / "data" / "countries"
 KM_PER_YEAR = 12000
+FEW_ADVERTS = 20
+OLDEST = 30  # adverts of older cars no longer get cheaper
 NAN = float("nan")
 
 
@@ -29,6 +31,7 @@ class Country:
         self.model: dict = data["model"]
         self.km: dict = data["km"]
         self.errors: dict = data["errors"]
+        self.twins: dict = data.get("twins", {})  # Suzuki Forsa: learnt as Chevrolet
         self.curve: list = data["curves"]["all"]
 
     # --- the trained model -------------------------------------------------
@@ -36,6 +39,11 @@ class Country:
     def _learned(self, key: str, brand: str, version: str | None, car: dict, age: float) -> float:
         """Log price according to the trained model."""
         m = self.model
+        name = key.split("|", 1)[1]
+        brand = self.twins.get(key, brand)
+        key = f"{brand}|{name}"
+        if self.info["kind"] == "adverts":
+            age = min(age, OLDEST)
         brand, key = brand.upper(), key.upper()  # shown as "Toyota", learned as "TOYOTA"
         engine = car["engine"]
         diesel, automatic = car["fuel"] == "diesel", car["gearbox"] == "automatica"
@@ -103,6 +111,17 @@ class Country:
         return {"price": math.exp(value), "source": "adverts",
                 "matches": chosen["n"]}
 
+    def odd_km(self, age: int, km: float) -> bool:
+        """Old odometers have five digits and start again at 100,000: 20,000 km on a
+        car from 1998 says nothing, so it is priced as one with the usual kilometres."""
+        return age >= 15 and km < self.km["usual"][min(age, 30)] * 0.25
+
+    def _error(self, base: dict, age: int, adverts: int) -> dict:
+        groups = self.errors.get("groups")
+        if not groups:
+            return self.errors["known" if base["source"] == "table" else "guessed"]
+        return [g for g in groups if g["from"] <= age and g["few"] == (adverts < FEW_ADVERTS)][-1]
+
     def km_factor(self, age: int, km: float) -> float:
         usual = self.km["usual"][min(max(age, 0), 30)]
         extra = min(max((km - usual) / 1e5, -1.5), 2.0)
@@ -123,12 +142,12 @@ class Country:
         listed = self.info["year"] - this_year if self.info["kind"] == "adverts" else 0
         base = self.base_price(brand, model, version, year + listed, choices)
         age = max(this_year - year, 0)
-        km = car["km"]
+        km = self.km["usual"][min(age, 30)] if self.odd_km(age, car["km"]) else car["km"]
         factor = self.km_factor(age, km)
         price = base["price"] * factor
 
-        known = base["source"] == "table"
-        error = self.errors["known" if known else "guessed"]
+        adverts = next((r["n"] for r in rows if r["v"] == "" and "n" in r), 0)
+        error = self._error(base, age, adverts)
         return {
             "estimatedPrice": round_price(price),
             "priceRange": {"min": round_price(price * math.exp(error["low"])),
@@ -138,7 +157,7 @@ class Country:
             "steps": self._steps(brand, model, version, year, listed, choices, base["price"], factor, this_year),
             "projection": self._projection(brand, model, version, year, listed, choices, age, km, price),
             "usualKm": self.km["usual"][min(age, 30)],
-            "warnings": self._warnings(age, km),
+            "warnings": self._warnings(age, car["km"], adverts),
         }
 
     def _steps(self, brand, model, version, year, listed, choices, base, factor, this_year) -> dict:
@@ -178,16 +197,22 @@ class Country:
         kept = lambda a: self.curve[a] if a <= last else self.curve[last] * yearly ** (a - last)
         return kept(max(age, 0) + ahead) / kept(max(age, 0))
 
-    def _warnings(self, age: int, km: float) -> list[str]:
+    def _warnings(self, age: int, km: float, adverts: int) -> list[str]:
         notes = []
         usual = self.km["usual"][min(age, 30)]
         if self.info["kind"] == "adverts":
-            notes.append(f"Los anuncios de este país son de {self.info['year']}. Comparamos tu carro con los que "
-                         "entonces tenían la misma edad.")
+            notes.append("Es lo que piden los vendedores en anuncios de usados de "
+                         f"{self.info['year'] - 1} y {self.info['year']}, comparando autos de la misma edad. "
+                         "Al negociar suele bajar.")
+            if adverts < FEW_ADVERTS:
+                notes.append(f"Solo hay {adverts} anuncios de este modelo: el precio es menos seguro.")
         if self.info.get("fiscal"):
             notes.append("Este país solo publica un valor para impuestos, que puede alejarse del precio de la calle.")
         if km > max(usual * 2.2, 60000):
             notes.append("Tiene muchos más kilómetros de lo normal para su edad: tómalo con cautela.")
+        elif self.odd_km(age, km):
+            notes.append("Con tan pocos kilómetros para su edad, lo normal es que el marcador haya dado la vuelta. "
+                         f"Calculamos con lo habitual, unos {usual // 1000}.000 km.")
         elif age >= 4 and km < usual * 0.25:
             notes.append("Tiene muy pocos kilómetros para su edad. Revisa que el número esté completo.")
         return notes

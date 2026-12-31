@@ -16,6 +16,8 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.model_selection import GroupKFold
 
+FEW_ADVERTS = 20
+OLDEST = 30  # from this age on, adverts no longer get cheaper
 FEATURES = ["age", "engine", "diesel", "hybrid", "electric", "automatic", "manual", "awd"]
 
 
@@ -32,9 +34,11 @@ def _line(rows):
         rows.diesel, rows.automatic, rows.awd]).astype(float)
 
 
-def _shrunk(residual, key, strength):
+def _shrunk(residual, key, strength, robust=False):
+    """Effect of each group, pulled towards zero when it has few examples."""
     groups = residual.groupby(key)
-    return groups.sum() / (groups.count() + strength)
+    middle = groups.median() if robust else groups.mean()
+    return middle * groups.count() / (groups.count() + strength)
 
 
 class LayeredModel:
@@ -42,21 +46,32 @@ class LayeredModel:
         self.trees, self.use_versions = trees, use_versions
 
     def fit(self, rows, target):
-        line = _line(rows)
-        self.line = np.linalg.lstsq(line, target, rcond=None)[0]
+        """Tables are fitted once. Adverts twice: some sellers ask for three times what
+        the car is worth, so in the second round the odd ones hardly count."""
+        everyone = np.ones(len(rows))
+        self._fit(rows, target, everyone)
+        if self.use_versions:
+            miss = np.abs(target - self.predict(rows)).clip(lower=1e-6)
+            self._fit(rows, target, np.minimum(0.2 / miss, 1).values)
+        return self
+
+    def _fit(self, rows, target, weights):
+        robust = self.use_versions
+        line, root = _line(rows), np.sqrt(weights)
+        self.line = np.linalg.lstsq(line * root[:, None], target * root, rcond=None)[0]
         rest = target - line @ self.line
-        self.brands = _shrunk(rest, rows.brand, 3)
+        self.brands = _shrunk(rest, rows.brand, 3, robust)
         rest = rest - rows.brand.map(self.brands)
-        self.models = _shrunk(rest, rows.key, 1)
+        self.models = _shrunk(rest, rows.key, 1, robust)
         rest = rest - rows.key.map(self.models)
         self.boost = HistGradientBoostingRegressor(
             max_iter=self.trees, learning_rate=0.06, min_samples_leaf=8, l2_regularization=1,
-            early_stopping=False, random_state=0).fit(self._inputs(rows), rest)
+            early_stopping=False, random_state=0).fit(
+            self._inputs(rows), rest, sample_weight=weights)
         self.versions = pd.Series(dtype=float)
         if self.use_versions:
             rest = target - self.predict(rows)
-            self.versions = _shrunk(rest, rows.key + "|" + rows.version, 4)
-        return self
+            self.versions = _shrunk(rest, rows.key + "|" + rows.version, 4, robust)
 
     def _inputs(self, rows):
         return np.column_stack([rows[FEATURES].astype(float), rows.brand.map(self.brands).fillna(0),
@@ -93,6 +108,16 @@ def error_summary(residual) -> dict:
             "high": round(float(np.quantile(residual, 0.9)), 4)}
 
 
+def errors_by_group(residual, age, adverts) -> list[dict]:
+    """An old car, or one with few adverts, is harder: each group gets its own miss."""
+    groups, few = [], adverts < FEW_ADVERTS
+    for low, high in ((0, 13), (13, 20), (20, 99)):
+        for rare in (False, True):
+            here = (age >= low) & (age < high) & (few == rare)
+            groups.append({"from": low, "few": rare, **error_summary(np.asarray(residual)[here])})
+    return groups
+
+
 def hidden_versions_test(rows, target, folds=4):
     """Prices versions the model never saw, as when someone does not know theirs."""
     groups = rows.key + "|" + rows.version
@@ -109,7 +134,7 @@ def hidden_versions_test(rows, target, folds=4):
 
 def hidden_adverts_test(rows, target, folds=5):
     """Prices adverts the model never saw. Repeated adverts stay on one side."""
-    same = rows.assign(km=rows.km.fillna(-1)).groupby(["key", "version", "year", "km"]).ngroup()
+    same = rows.assign(km=rows.km.fillna(-1)).groupby(["key", "year", "km"]).ngroup()
     miss = np.zeros(len(rows))
     for known, hidden in GroupKFold(folds).split(rows, groups=same):
         model = LayeredModel(use_versions=True).fit(rows.iloc[known], target.iloc[known])

@@ -17,7 +17,7 @@ export interface CountryInfo {
   rows: number;
   brands: number;
   models: number;
-  errors: { known: { typical: number }; guessed: { typical: number }; versions?: { typical: number } };
+  errors: { known: { typical: number }; guessed: { typical: number }; versions?: { typical: number }; groups?: { from: number; few: boolean; typical: number }[] };
   curves: { all: number[]; brands: Record<string, number[]> };
 }
 
@@ -95,7 +95,7 @@ const GEARBOX: Record<string, string> = { manual: "manual", automatica: "automá
 const FUEL: Record<string, string> = { diesel: "diésel", hibrido: "híbrido", electrico: "eléctrico" };
 
 /** Versiones de ese año, con los datos que ayudan a reconocerlas. */
-export function versionsOf(rows: Row[], year: number, country: CountryInfo) {
+export function versionsOf(rows: Row[], year: number, country: CountryInfo, model: string) {
   return rows
     .filter((row) => row[0] && (country.kind === "adverts" || (row[1] <= year && year <= row[2])))
     .map(([name, , , engine, fuel, gearbox, awd]) => {
@@ -106,7 +106,9 @@ export function versionsOf(rows: Row[], year: number, country: CountryInfo) {
         fuel ? FUEL[fuel] : "",
         awd && !/4x4|4wd|awd/.test(known) ? "4x4" : "",
       ].filter(Boolean);
-      return { name, label: extras.length ? `${name} (${extras.join(", ")})` : name };
+      // "2" solo no dice nada: se lee "Forsa 2".
+      const full = name.length < 3 ? `${model} ${name}` : name;
+      return { name, label: extras.length ? `${full} (${extras.join(", ")})` : full };
     })
     .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
 }

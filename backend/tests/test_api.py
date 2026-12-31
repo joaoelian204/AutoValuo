@@ -64,6 +64,22 @@ def test_more_kilometres_are_never_worth_more(client, country, year):
     assert prices == sorted(prices, reverse=True) and prices[-1] > 0
 
 
+def test_an_old_car_is_not_priced_by_its_dreamers(client):
+    """Un Forsa de 1998 salía en 8.090: pesaban cuatro anuncios de 14.000 a 18.500."""
+    forsa = {'brand': 'Suzuki', 'model': 'Forsa', 'year': date.today().year - 28}
+    result = price(client, **forsa, km=20000)
+    assert 4500 < result['estimatedPrice'] < 6800 and result['typicalError'] > 12
+    assert any('marcador' in w for w in result['warnings'])
+    assert result['estimatedPrice'] == price(client, **forsa, km=result['usualKm'])['estimatedPrice']
+    # Chevrolet y Suzuki vendieron el mismo auto
+    assert price(client, **{**forsa, 'brand': 'Chevrolet'}, km=20000)['estimatedPrice'] == result['estimatedPrice']
+
+
+def test_the_error_grows_with_age(client):
+    new, old = price(client, year=2020), price(client, model='Corsa', year=2003, km=250000)
+    assert new['typicalError'] < old['typicalError']
+
+
 def test_projection_never_goes_up(client):
     points = [p['price'] for p in price(client)['projection']]
     assert len(points) == 6 and points == sorted(points, reverse=True) and points[-1] < points[0]

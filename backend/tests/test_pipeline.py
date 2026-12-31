@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from pipeline import bodies, common, parsers, sources, update
-from pipeline.training import LayeredModel, add_features
+from pipeline.training import OLDEST, LayeredModel, add_features
 from predictor import DATA, Country, load_countries
 
 NAMES = common.ModelNames([('TOYOTA', 'COROLLA'), ('FORD', 'F150'), ('KIA', 'RIO')])
@@ -118,7 +118,8 @@ def test_a_web_page_is_not_taken_for_a_file(tmp_path):
 def test_the_server_calculates_like_scikit_learn():
     """El modelo exportado tiene que dar lo mismo que el entrenado."""
     rows = pd.read_csv(update.LISTINGS / 'ecuador.csv.gz').sample(3000, random_state=0)
-    cars = add_features(rows, rows.age)
+    rows, _ = update.join_twins(rows)
+    cars = add_features(rows, rows.age.clip(upper=OLDEST))
     model = LayeredModel(trees=60, use_versions=True).fit(cars, np.log(rows.price))
     country: Country = load_countries()['ecuador']
     country.model = json.loads(json.dumps(model.export()))
@@ -127,6 +128,11 @@ def test_the_server_calculates_like_scikit_learn():
         'engine': None if np.isnan(c.engine) else c.engine, 'fuel': c.fuel, 'gearbox': c.gearbox, 'awd': c.awd,
     }, c.age) for c in some.itertuples()]
     assert np.abs(model.predict(some).values - ours).max() < 0.006
+
+
+def test_a_stray_year_is_dropped():
+    cars = pd.DataFrame({'year': [1998, 1999, 2001, 2002, 2004, 2010]})
+    assert update.without_stray_years(cars).year.max() == 2004
 
 
 def test_listings_have_no_personal_data():

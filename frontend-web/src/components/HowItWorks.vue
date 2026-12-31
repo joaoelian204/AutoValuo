@@ -8,6 +8,7 @@ import DepreciationChart from "./DepreciationChart.vue";
 
 const props = defineProps<{ country: CountryInfo; brand: string }>();
 const percent = (share: number) => `${Math.round(share * 100)} %`;
+const oldest = computed(() => Math.max(...(props.country.errors.groups ?? []).map((group) => group.typical), 0));
 const adverts = computed(() => props.country.kind === "adverts");
 </script>
 
@@ -24,7 +25,9 @@ const adverts = computed(() => props.country.kind === "adverts");
         </p>
         <p v-if="adverts">
           Para probarlo, se le escondieron anuncios y se le pidió su precio. En la mitad de los casos se
-          alejó menos de un {{ percent(country.errors.known.typical) }} de lo que pedía el vendedor.
+          alejó menos de un {{ percent(country.errors.known.typical) }} de lo que pedía el vendedor. Con autos de
+          más de 20 años y pocos anuncios, el fallo sube al {{ percent(oldest) }}. Son anuncios de carros usados: sus
+          dueños piden de más a menudo, así que los precios exagerados casi no cuentan.
         </p>
         <p v-else>
           Si sabes la versión, parte de su precio de tabla. Si no, la estima: en versiones que nunca había

@@ -42,7 +42,7 @@ const models = computed(() => modelsOf(catalog.value ?? {}, car.value.brand));
 const rows = computed(() => catalog.value?.[car.value.brand]?.[car.value.model] ?? []);
 const years = computed(() => (country.value ? yearsOf(rows.value, country.value) : []));
 const versions = computed(() =>
-  country.value && car.value.year ? versionsOf(rows.value, Number(car.value.year), country.value) : [],
+  country.value && car.value.year ? versionsOf(rows.value, Number(car.value.year), country.value, car.value.model) : [],
 );
 watch(
   [rows, () => car.value.year, () => car.value.version],
