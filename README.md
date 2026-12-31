@@ -12,6 +12,22 @@ Calcula cuánto vale un auto usado en Argentina, Brasil, Chile, Ecuador y Perú.
 
 > La demo usa un servidor gratuito que se duerme cuando nadie lo usa. El primer cálculo puede tardar cerca de un minuto.
 
+## Cómo se ve
+
+| Precio en el parabrisas | Cómo funciona el modelo |
+| :---: | :---: |
+| <img src="docs/precio.png" alt="Un Chevrolet Sail 2017 con $10.900 pintado en el parabrisas y el formulario al lado"> | <img src="docs/modelo.png" alt="Cinco pasos: el auto se va armando desde el plano hasta tener precio"> |
+
+<p align="center">
+  <img src="docs/paises.png" alt="Datos de Ecuador: 13.805 anuncios, 89 marcas y la curva de cuánto valor conserva un auto" width="66%">
+</p>
+
+<p align="center">
+  <img src="docs/movil-precio.png" alt="El precio en un teléfono" width="30%">
+  <img src="docs/movil-resultado.png" alt="El rango y los avisos en un teléfono" width="30%">
+  <img src="docs/movil-modelo.png" alt="La explicación del modelo en un teléfono" width="30%">
+</p>
+
 ## Tecnología
 
 - **Página:** Vue 3, TypeScript y Vite
