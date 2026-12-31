@@ -1,49 +1,63 @@
-<!-- Lo que acompaña al precio: rango, datos y avisos, pintado sobre el asfalto. -->
+<!-- Lo que acompaña al precio: de dónde sale, rango, datos y avisos, sobre el asfalto. -->
 <script setup lang="ts">
 import { computed, toRef } from "vue";
-import { formatPrice } from "../lib/car";
+import { CURRENCIES, formatDate, formatNumber, formatPrice, type CarForm } from "../lib/car";
+import type { CountryInfo } from "../lib/catalog";
 import { useCountUp } from "../lib/motion";
 import type { ValuationResult } from "../services/api.service";
 
-const props = defineProps<{ result: ValuationResult; outdated: boolean }>();
+const props = defineProps<{ result: ValuationResult; car: CarForm; country: CountryInfo; outdated: boolean }>();
 
 const counted = useCountUp(toRef(() => props.result.estimatedPrice));
+const money = (value: number) => formatPrice(value, props.country);
 
 const position = computed(() => {
   const { min, max } = props.result.priceRange;
   return max > min ? ((props.result.estimatedPrice - min) / (max - min)) * 100 : 50;
 });
-const age = computed(() => {
-  const years = props.result.details.vehicleAge;
-  return years === 1 ? "1 año" : `${years} años`;
+const name = computed(() => [props.car.brand, props.car.model, props.car.year].join(" "));
+
+const basis = computed(() => {
+  const { source, matches } = props.result.basis;
+  const when = formatDate(props.country.date);
+  if (source === "table") return `Precio de tabla de esta versión (${when}), ajustado por sus kilómetros.`;
+  if (source === "adverts") return `Aprendido de ${formatNumber(matches)} anuncios de este modelo, de ${when}.`;
+  if (matches === 0) return "La tabla no trae ese año: el modelo lo estimó a partir de autos parecidos.";
+  return `El modelo lo estimó con ${matches === 1 ? "una versión" : `${formatNumber(matches)} versiones`} de ese año (${when}).`;
 });
-// "Bajo - Excelente estado" -> "Bajo": los kilómetros no dicen el estado del auto.
-const mileage = computed(() => props.result.details.mileageCategory.split(" - ")[0]);
+
+const mileage = computed(() => {
+  const extra = Number(props.car.kms) - props.result.usualKm;
+  if (Math.abs(extra) < props.result.usualKm * 0.15) return "Normales";
+  return extra > 0 ? "Muchos" : "Pocos";
+});
+const age = computed(() => (props.result.vehicleAge === 1 ? "1 año" : `${props.result.vehicleAge} años`));
 </script>
 
 <template>
   <section class="result" aria-labelledby="result-title">
+    <p class="name">{{ name }}<template v-if="car.version"> · {{ car.version }}</template></p>
     <h2 id="result-title">Vale cerca de
-      <span aria-hidden="true">{{ formatPrice(counted) }}</span>
-      <span class="sr-only">{{ formatPrice(result.estimatedPrice) }}</span>
+      <span aria-hidden="true">{{ money(counted) }}</span>
+      <span class="sr-only">{{ money(result.estimatedPrice) }}</span>
     </h2>
+    <p>En {{ CURRENCIES[country.currency] }}. {{ basis }}</p>
     <p v-if="outdated" class="note">Cambiaste los datos. Calcula otra vez para actualizar el precio.</p>
 
     <div class="range">
       <div class="line" aria-hidden="true"><i :style="{ left: `${position}%` }"></i></div>
-      <p><span>Desde <b>{{ formatPrice(result.priceRange.min) }}</b></span>
-        <span>hasta <b>{{ formatPrice(result.priceRange.max) }}</b></span></p>
+      <p><span>Desde <b>{{ money(result.priceRange.min) }}</b></span>
+        <span>hasta <b>{{ money(result.priceRange.max) }}</b></span></p>
     </div>
 
     <dl>
-      <div><dt>Conserva</dt><dd>{{ Math.round(result.details.depreciationFactor * 100) }} %</dd></div>
+      <div><dt>Suele fallar</dt><dd>{{ Math.round(result.typicalError) }} %</dd></div>
       <div><dt>Edad</dt><dd>{{ age }}</dd></div>
-      <div><dt>Kilometraje</dt><dd>{{ mileage }}</dd></div>
+      <div><dt>Kilómetros</dt><dd>{{ mileage }}</dd></div>
     </dl>
 
-    <ul v-if="result.warnings?.length" class="note">
+    <ul v-if="result.warnings.length" class="note">
       <li v-for="warning in result.warnings" :key="warning">{{ warning }}</li>
-      <li>Toma este precio como una orientación.</li>
     </ul>
   </section>
 </template>
@@ -54,6 +68,13 @@ const mileage = computed(() => props.result.details.mileageCategory.split(" - ")
 }
 h2 {
   font-size: clamp(1.7rem, 3vw, 2.2rem);
+}
+.name {
+  color: var(--amarillo);
+  font: 700 1.35rem/1.2 var(--rotulo);
+}
+h2 {
+  margin: 0.2rem 0 0.5rem;
 }
 .range {
   margin-top: 1.6rem;
@@ -114,6 +135,9 @@ dl div {
 }
 dd {
   font: 700 1.75rem/1.1 var(--rotulo);
+}
+.note li + li {
+  margin-top: 0.4rem;
 }
 .note {
   margin-top: 1rem;

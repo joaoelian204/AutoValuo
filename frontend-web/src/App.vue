@@ -10,13 +10,15 @@ import ResultPanel from "./components/ResultPanel.vue";
 import SiteFooter from "./components/SiteFooter.vue";
 import SiteHeader from "./components/SiteHeader.vue";
 import { emptyCar, formatPrice, toSubmit, type CarForm as Car } from "./lib/car";
+import { likelyCountry, loadCountries, type CountryInfo } from "./lib/catalog";
 import { prefersReducedMotion } from "./lib/motion";
 import { predictPrice, wakeServer, type ValuationResult } from "./services/api.service";
 
-const car = ref(emptyCar());
+const countries = ref<CountryInfo[]>([]);
+const car = ref(emptyCar(likelyCountry()));
 const result = ref<ValuationResult | null>(null);
 /** Datos con los que se calculó el precio que se está viendo. */
-const valued = ref<Car>(emptyCar());
+const valued = ref<Car>(emptyCar(""));
 const loading = ref(false);
 const slow = ref(false);
 const error = ref("");
@@ -28,9 +30,22 @@ const outdated = computed(
     !loading.value &&
     JSON.stringify(car.value) !== JSON.stringify(valued.value),
 );
-const price = computed(() => (result.value ? formatPrice(result.value.estimatedPrice) : ""));
+const find = (code: string) => countries.value.find((country) => country.code === code);
+/** País del formulario y país del precio que se está viendo: pueden ser distintos. */
+const country = computed(() => find(car.value.country));
+const valuedCountry = computed(() => find(valued.value.country));
+const price = computed(() =>
+  result.value && valuedCountry.value ? formatPrice(result.value.estimatedPrice, valuedCountry.value) : "",
+);
 
-onMounted(wakeServer);
+onMounted(async () => {
+  wakeServer();
+  try {
+    countries.value = await loadCountries();
+  } catch {
+    error.value = "No se pudieron cargar los países. Vuelve a abrir la página.";
+  }
+});
 
 /** En el teléfono el auto queda por encima de la hoja: hay que volver a él. */
 function showScene() {
@@ -82,27 +97,27 @@ async function calculate() {
             >{{ word }}</span
           >
         </h1>
-        <p>Un modelo predictivo estima el precio y lo pinta en el parabrisas.</p>
+        <p>Elige país, marca y modelo. Un modelo predictivo estima el precio.</p>
       </div>
       <div ref="scene" class="scene">
         <CarScene :price="price" :year="car.year" :loading="loading" :outdated="outdated" />
       </div>
       <div class="ground" aria-live="polite">
-        <ResultPanel v-if="result" :result="result" :outdated="outdated" />
+        <ResultPanel v-if="result && valuedCountry" :result="result" :car="valued" :country="valuedCountry" :outdated="outdated" />
       </div>
       <div class="form">
-        <CarForm v-model="car" :loading="loading" :slow="slow" :error="error" @submit="calculate" />
+        <CarForm v-model="car" :countries="countries" :loading="loading" :slow="slow" :error="error" @submit="calculate" />
       </div>
     </div>
 
-    <div v-if="result?.factors?.length" class="band asphalt">
-      <PriceRoad :result="result" :car="valued" />
+    <div v-if="result && valuedCountry" class="band asphalt">
+      <PriceRoad :result="result" :car="valued" :country="valuedCountry" />
     </div>
-    <div v-if="result?.projection?.length" class="band sky">
-      <FutureValue :projection="result.projection" />
+    <div v-if="result?.projection.length && valuedCountry" class="band sky">
+      <FutureValue :projection="result.projection" :country="valuedCountry" />
     </div>
     <div id="modelo" class="band paper">
-      <HowItWorks :age="result?.details.vehicleAge" :kept="result?.details.depreciationFactor" />
+      <HowItWorks v-if="country" :country="country" :brand="car.brand" />
     </div>
   </main>
 

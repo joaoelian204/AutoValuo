@@ -2,27 +2,27 @@
 import { API_BASE_URL, API_TIMEOUT } from "../config/api";
 
 export interface CarDataSubmit {
-  Year: number;
-  Present_Price: number; // en miles
-  Kms_Driven: number;
-  Fuel_Type: string;
-  Seller_Type: string;
-  Transmission: string;
-  Owner: number;
+  country: string;
+  brand: string;
+  model: string;
+  year: number;
+  km: number;
+  version: string | null;
+  gearbox: string | null;
+  fuel: string | null;
 }
 
 export interface ValuationResult {
-  estimatedPrice: number; // en miles, como todos los precios del API
+  estimatedPrice: number; // en la moneda del país
   priceRange: { min: number; max: number };
-  typicalError?: number;
-  warnings?: string[];
-  projection?: { year: number; price: number }[];
-  factors?: { key: string; amount: number }[];
-  details: {
-    vehicleAge: number;
-    depreciationFactor: number;
-    mileageCategory: string;
-  };
+  typicalError: number;
+  /** De dónde sale: tabla oficial, modelo entrenado o anuncios. */
+  basis: { source: "table" | "model" | "adverts"; matches: number };
+  steps: { newestYear: number; newestPrice: number; years: number; km: number };
+  projection: { years: number; price: number }[];
+  usualKm: number;
+  vehicleAge: number;
+  warnings: string[];
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

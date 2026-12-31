@@ -2,36 +2,33 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { formatNumber, formatPrice, type CarForm } from "../lib/car";
+import type { CountryInfo } from "../lib/catalog";
 import { vEnter } from "../lib/motion";
 import type { ValuationResult } from "../services/api.service";
 
-const props = defineProps<{ result: ValuationResult; car: CarForm }>();
+const props = defineProps<{ result: ValuationResult; car: CarForm; country: CountryInfo }>();
+
+const percent = (value: number) =>
+  `${value > 0 ? "+" : "−"}${Math.abs(value).toLocaleString("es-EC", { maximumFractionDigits: 1 })} %`;
 
 const stops = computed(() => {
-  const { car, result } = props;
-  const age = result.details.vehicleAge;
-  const labels: Record<string, string> = {
-    type: "Tipo de auto y venta",
-    age: `${age} ${age === 1 ? "año" : "años"} de uso`,
-    kms: `${formatNumber(Number(car.kms))} km`,
-    owners:
-      car.owners === "0"
-        ? "Sin dueños anteriores"
-        : car.owners === "1"
-          ? "1 dueño anterior"
-          : `${car.owners === "3" ? "3 o más" : car.owners} dueños anteriores`,
-  };
+  const { car, result, country } = props;
+  const { newestYear, newestPrice, years, km } = result.steps;
+  const model = `${car.brand} ${car.model}`;
+  const between = [
+    { value: years, label: `Por ser de ${car.year} y no de ${newestYear}` },
+    {
+      value: km,
+      label: `Por sus ${formatNumber(Number(car.kms))} km: lo normal a esa edad son ${formatNumber(result.usualKm)}`,
+    },
+  ];
   return [
-    { label: "Precio de nuevo", value: formatPrice(Number(car.price) / 1000), end: true },
+    { label: `${model} de ${newestYear}, con km normales`, value: formatPrice(newestPrice, country), end: true },
     // Lo que no cambia el precio no ocupa una parada.
-    ...(result.factors ?? [])
-      .filter((factor) => Math.abs(factor.amount) >= 0.001)
-      .map((factor) => ({
-        label: labels[factor.key] ?? factor.key,
-        value: `−${formatPrice(Math.abs(factor.amount))}`,
-        end: false,
-      })),
-    { label: "Precio estimado", value: formatPrice(result.estimatedPrice), end: true },
+    ...between
+      .filter((stop) => Math.abs(stop.value) >= 0.1)
+      .map((stop) => ({ label: stop.label, value: percent(stop.value), end: false })),
+    { label: `Tu ${car.model} de ${car.year}`, value: formatPrice(result.estimatedPrice, country), end: true },
   ];
 });
 </script>

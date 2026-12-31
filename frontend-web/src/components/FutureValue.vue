@@ -1,9 +1,10 @@
 <!-- Valor estimado del auto en los próximos cinco años. -->
 <script setup lang="ts">
 import { formatPrice } from "../lib/car";
+import type { CountryInfo } from "../lib/catalog";
 import { vEnter } from "../lib/motion";
 
-const props = defineProps<{ projection: { year: number; price: number }[] }>();
+const props = defineProps<{ projection: { years: number; price: number }[]; country: CountryInfo }>();
 const share = (price: number) => `${(price / props.projection[0]!.price) * 100}%`;
 </script>
 
@@ -11,15 +12,15 @@ const share = (price: number) => `${(price / props.projection[0]!.price) * 100}%
   <section class="future" aria-labelledby="future-title">
     <div>
       <h2 id="future-title">Si te lo quedas</h2>
-      <p>Así bajaría su valor si recorres unos 12.000 km cada año.</p>
+      <p>Así bajaría su valor si recorres unos 12.000 km cada año, a precios de hoy y sin contar la inflación.</p>
     </div>
     <ol v-enter>
-      <li v-for="(point, i) in projection" :key="point.year" :style="{ '--i': i }">
-        <b>{{ formatPrice(point.price) }}</b>
+      <li v-for="(point, i) in projection" :key="point.years" :style="{ '--i': i }">
+        <b>{{ formatPrice(point.price, country) }}</b>
         <div class="track" aria-hidden="true">
           <i :class="{ now: i === 0 }" :style="{ '--share': share(point.price) }"></i>
         </div>
-        <span>{{ i === 0 ? "Hoy" : point.year }}</span>
+        <span>{{ i === 0 ? "Hoy" : point.years === 1 ? "1 año" : `${point.years} años` }}</span>
       </li>
     </ol>
   </section>
@@ -44,7 +45,7 @@ ol {
   text-align: center;
 }
 b {
-  font: 700 clamp(1.05rem, 2.2vw, 1.6rem) / 1 var(--rotulo);
+  font: 700 clamp(0.95rem, 1.55vw, 1.35rem) / 1 var(--rotulo);
 }
 .track {
   display: flex;
@@ -80,7 +81,7 @@ i.now {
   }
   li {
     display: grid;
-    grid-template-columns: 2.6rem 1fr 5rem;
+    grid-template-columns: 3.4rem 1fr auto;
     align-items: center;
     gap: 0.7rem;
     text-align: left;
@@ -90,6 +91,7 @@ i.now {
   }
   b {
     order: 1;
+    min-width: 6.6rem;
     font-size: 1.35rem;
     text-align: right;
   }

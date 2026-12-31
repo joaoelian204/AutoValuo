@@ -1,57 +1,112 @@
-<!-- Hoja de datos del auto. Comprueba lo escrito antes de pedir el precio. -->
+<!-- Hoja de datos del auto: cada lista depende de la anterior. -->
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
-  CHOICES,
+  LABELS,
   checkCar,
+  emptyCar,
+  formatDate,
   formatNumber,
   onlyDigits,
   type CarErrors,
   type CarForm,
 } from "../lib/car";
+import {
+  brandGroups,
+  loadCatalog,
+  modelsOf,
+  optionsOf,
+  versionsOf,
+  yearsOf,
+  type Catalog,
+  type CountryInfo,
+} from "../lib/catalog";
+import CountryFlag from "./CountryFlag.vue";
 
 const car = defineModel<CarForm>({ required: true });
-defineProps<{ loading: boolean; slow: boolean; error: string }>();
+const props = defineProps<{ countries: CountryInfo[]; loading: boolean; slow: boolean; error: string }>();
 const emit = defineEmits<{ submit: [] }>();
 
 const errors = ref<CarErrors>({});
 const form = ref<HTMLFormElement>();
+const catalog = ref<Catalog | null>(null);
+const failed = ref(false);
 
-const TEXTS = [
-  { field: "year", label: "Año", placeholder: "2015", max: 4 },
-  { field: "kms", label: "Kilómetros", placeholder: "60.000", max: 7 },
-  { field: "price", label: "Precio cuando era nuevo, en dólares", placeholder: "15.000", max: 6 },
-] as const;
+const country = computed(() => props.countries.find((c) => c.code === car.value.country));
+const brands = computed(() => brandGroups(catalog.value ?? {}));
+const models = computed(() => modelsOf(catalog.value ?? {}, car.value.brand));
+const rows = computed(() => catalog.value?.[car.value.brand]?.[car.value.model] ?? []);
+const years = computed(() => (country.value ? yearsOf(rows.value, country.value) : []));
+const versions = computed(() =>
+  country.value && car.value.year ? versionsOf(rows.value, Number(car.value.year), country.value) : [],
+);
+/** Si no se sabe la versión, estos datos ayudan a acercarse. */
+const extras = computed(() =>
+  !car.value.year || car.value.version
+    ? []
+    : ([
+        { field: "gearbox", label: "Transmisión", options: optionsOf(rows.value, Number(car.value.year), 5) },
+        { field: "fuel", label: "Combustible", options: optionsOf(rows.value, Number(car.value.year), 4) },
+      ] as const).filter((extra) => extra.options.length > 1),
+);
 
-const shown = (field: keyof CarForm) =>
-  field === "year" || !car.value[field]
-    ? car.value[field]
-    : formatNumber(Number(car.value[field]));
+async function openCatalog() {
+  const code = car.value.country;
+  catalog.value = null;
+  failed.value = false;
+  try {
+    const cars = await loadCatalog(code);
+    if (code === car.value.country) catalog.value = cars;
+  } catch {
+    if (code === car.value.country) failed.value = true;
+  }
+}
+watch(() => car.value.country, openCatalog, { immediate: true });
+
+/** Al cambiar algo, se borra lo que dependía de ello y ya no vale. */
+const AFTER: Partial<Record<keyof CarForm, (keyof CarForm)[]>> = {
+  brand: ["model", "year", "version", "gearbox", "fuel"],
+  model: ["year", "version", "gearbox", "fuel"],
+  year: ["version", "gearbox", "fuel"],
+  version: ["gearbox", "fuel"],
+};
 
 function set(field: keyof CarForm, value: string) {
-  car.value = { ...car.value, [field]: value };
+  if (field === "country") {
+    errors.value = {};
+    car.value = { ...emptyCar(value), kms: car.value.kms };
+    return;
+  }
+  const next = { ...car.value, [field]: value };
+  for (const later of AFTER[field] ?? []) next[later] = "";
+  car.value = next;
   delete errors.value[field];
+  // Un modelo con un solo año no obliga a elegirlo.
+  if (field === "model" && years.value.length === 1) set("year", String(years.value[0]));
 }
 
+const pick = (field: keyof CarForm, event: Event) => set(field, (event.target as HTMLSelectElement).value);
+
 /** Deja solo cifras y mantiene el cursor detrás de la misma cifra. */
-async function type(field: keyof CarForm, max: number, event: Event) {
+async function typeKms(event: Event) {
   const input = event.target as HTMLInputElement;
   const after = onlyDigits(input.value.slice(input.selectionStart ?? 0)).length;
-  set(field, onlyDigits(input.value).slice(0, max));
+  set("kms", onlyDigits(input.value).slice(0, 7));
   await nextTick();
-  input.value = shown(field);
+  input.value = shownKms.value;
   let position = input.value.length;
   for (let left = after; left > 0 && position > 0; position--) {
     if (/\d/.test(input.value[position - 1]!)) left--;
   }
   input.setSelectionRange(position, position);
 }
+const shownKms = computed(() => (car.value.kms ? formatNumber(Number(car.value.kms)) : ""));
 
 async function submit() {
   errors.value = checkCar(car.value);
   if (Object.keys(errors.value).length === 0) return emit("submit");
   await nextTick();
-  form.value?.querySelector<HTMLElement>("[aria-invalid=true], [data-invalid] input")?.focus();
+  form.value?.querySelector<HTMLElement>("[aria-invalid=true]:not(:disabled)")?.focus();
 }
 </script>
 
@@ -59,51 +114,92 @@ async function submit() {
   <form ref="form" class="sheet" novalidate @submit.prevent="submit">
     <h2>Datos del auto</h2>
 
+    <fieldset class="countries">
+      <legend>País</legend>
+      <div>
+        <label v-for="option in countries" :key="option.code">
+          <input
+            type="radio"
+            name="country"
+            :value="option.code"
+            :checked="car.country === option.code"
+            @change="set('country', option.code)"
+          />
+          <span><CountryFlag :code="option.code" />{{ option.name }}</span>
+        </label>
+      </div>
+      <p v-if="country" class="source">Precios de {{ formatDate(country.date) }}</p>
+    </fieldset>
+
+    <p v-if="failed" class="error failure" role="alert">
+      No se pudo cargar la lista de autos.
+      <button type="button" class="again" @click="openCatalog">Volver a intentar</button>
+    </p>
+
     <div class="texts">
-      <div v-for="text in TEXTS" :key="text.field" class="field" :class="text.field">
-        <label :for="text.field">{{ text.label }}</label>
-        <input
-          :id="text.field"
-          :value="shown(text.field)"
-          type="text"
-          inputmode="numeric"
-          autocomplete="off"
-          :placeholder="text.placeholder"
-          :aria-invalid="!!errors[text.field]"
-          :aria-describedby="errors[text.field] ? `${text.field}-error` : undefined"
-          @input="type(text.field, text.max, $event)"
-        />
-        <p v-if="errors[text.field]" :id="`${text.field}-error`" class="error">
-          {{ errors[text.field] }}
-        </p>
+      <div class="field">
+        <label for="brand">Marca</label>
+        <select id="brand" :value="car.brand" :disabled="!catalog" :aria-invalid="!!errors.brand"
+          :aria-describedby="errors.brand ? 'brand-error' : undefined" @change="pick('brand', $event)">
+          <option value="" disabled>{{ catalog || failed ? "Elige" : "Cargando…" }}</option>
+          <optgroup label="Más comunes">
+            <option v-for="brand in brands.common" :key="brand" :value="brand">{{ brand }}</option>
+          </optgroup>
+          <optgroup label="Todas">
+            <option v-for="brand in brands.all.filter((b) => !brands.common.includes(b))" :key="brand" :value="brand">{{ brand }}</option>
+          </optgroup>
+        </select>
+        <p v-if="errors.brand" id="brand-error" class="error">{{ errors.brand }}</p>
+      </div>
+
+      <div class="field">
+        <label for="model">Modelo</label>
+        <select id="model" :value="car.model" :disabled="!car.brand" :aria-invalid="!!errors.model"
+          :aria-describedby="errors.model ? 'model-error' : undefined" @change="pick('model', $event)">
+          <option value="" disabled>Elige</option>
+          <option v-for="model in models" :key="model" :value="model">{{ model }}</option>
+        </select>
+        <p v-if="errors.model" id="model-error" class="error">{{ errors.model }}</p>
+      </div>
+
+      <div class="field">
+        <label for="year">Año</label>
+        <select id="year" :value="car.year" :disabled="!car.model" :aria-invalid="!!errors.year"
+          :aria-describedby="errors.year ? 'year-error' : undefined" @change="pick('year', $event)">
+          <option value="" disabled>Elige</option>
+          <option v-for="year in years" :key="year" :value="String(year)">{{ year }}</option>
+        </select>
+        <p v-if="errors.year" id="year-error" class="error">{{ errors.year }}</p>
+      </div>
+
+      <div class="field">
+        <label for="kms">Kilómetros</label>
+        <input id="kms" :value="shownKms" type="text" inputmode="numeric" autocomplete="off" placeholder="60.000"
+          :aria-invalid="!!errors.kms" :aria-describedby="errors.kms ? 'kms-error' : undefined" @input="typeKms" />
+        <p v-if="errors.kms" id="kms-error" class="error">{{ errors.kms }}</p>
+      </div>
+
+      <div class="field wide">
+        <label for="version">Versión <small>(si la sabes, acierta más)</small></label>
+        <select id="version" :value="car.version" :disabled="!car.year || !versions.length" @change="pick('version', $event)">
+          <option value="">{{ car.year && !versions.length ? "Sin versiones para este modelo" : "No la sé" }}</option>
+          <option v-for="version in versions" :key="version.name" :value="version.name">{{ version.label }}</option>
+        </select>
       </div>
     </div>
 
-    <fieldset
-      v-for="choice in CHOICES"
-      :key="choice.field"
-      :data-invalid="errors[choice.field] ? '' : undefined"
-      :aria-describedby="errors[choice.field] ? `${choice.field}-error` : undefined"
-    >
-      <legend>{{ choice.label }}</legend>
+    <fieldset v-for="extra in extras" :key="extra.field">
+      <legend>{{ extra.label }}</legend>
       <div class="options">
-        <label v-for="option in choice.options" :key="option.value">
-          <input
-            type="radio"
-            :name="choice.field"
-            :value="option.value"
-            :checked="car[choice.field] === option.value"
-            @change="set(choice.field, option.value)"
-          />
-          <span>{{ option.label }}</span>
+        <label v-for="option in ['', ...extra.options]" :key="option">
+          <input type="radio" :name="extra.field" :value="option" :checked="car[extra.field] === option"
+            @change="set(extra.field, option)" />
+          <span>{{ option ? LABELS[option] : "No sé" }}</span>
         </label>
       </div>
-      <p v-if="errors[choice.field]" :id="`${choice.field}-error`" class="error">
-        {{ errors[choice.field] }}
-      </p>
     </fieldset>
 
-    <button type="submit" :disabled="loading">
+    <button type="submit" class="go" :disabled="loading">
       {{ loading ? "Calculando…" : "Calcular precio" }}
     </button>
     <p class="status" role="status">
@@ -128,11 +224,12 @@ h2 {
 }
 .texts {
   display: grid;
-  grid-template-columns: 2fr 3fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 1rem;
   gap: 1rem;
   align-items: start;
 }
-.price {
+.wide {
   grid-column: 1 / -1;
 }
 label,
@@ -140,7 +237,12 @@ legend {
   font-weight: 600;
   font-size: 0.95rem;
 }
-input[type="text"] {
+small {
+  font-weight: 400;
+  font-size: 0.88rem;
+}
+input[type="text"],
+select {
   width: 100%;
   height: 3rem;
   margin-top: 0.3rem;
@@ -156,12 +258,75 @@ input::placeholder {
   color: #687a80;
   font-weight: 500;
 }
-input[aria-invalid="true"] {
+[aria-invalid="true"] {
   border-color: var(--rojo);
+}
+select {
+  appearance: none;
+  padding-right: 2.2rem;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%2317242a' stroke-width='2'/%3E%3C/svg%3E") right 0.8rem center / 12px no-repeat;
+}
+select:disabled {
+  color: #5b6b70;
+  background-color: #e6edef;
+  border-color: #b3c1c6;
+  cursor: not-allowed;
 }
 fieldset {
   border: 0;
   margin-top: 1rem;
+}
+.countries > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(3.9rem, 1fr));
+  gap: 0.2rem;
+  margin-top: 0.3rem;
+}
+.countries label {
+  position: relative;
+}
+.countries input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.countries span {
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  padding: 0.6rem 0.1rem 0.45rem;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.1;
+  transition: background 0.2s, transform 0.25s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.countries input:hover + span {
+  background: #e6eff1;
+}
+.countries input:active + span {
+  transform: scale(0.94);
+}
+.countries input:checked + span {
+  border-color: var(--tinta);
+  background: #fff;
+  font-weight: 600;
+  transform: translateY(-2px);
+}
+.countries input:focus-visible + span {
+  outline: 3px solid var(--azul);
+  outline-offset: 2px;
+}
+.source {
+  margin-top: 0.5rem;
+  font-size: 0.95rem;
 }
 .options {
   display: flex;
@@ -169,9 +334,6 @@ fieldset {
   border: 2px solid var(--borde);
   border-radius: 6px;
   background: #fff;
-}
-[data-invalid] .options {
-  border-color: var(--rojo);
 }
 .options label {
   flex: 1 1 auto;
@@ -212,7 +374,7 @@ fieldset {
   outline: 3px solid var(--azul);
   outline-offset: 3px;
 }
-button {
+.go {
   width: 100%;
   min-height: 3.5rem;
   margin-top: 1.4rem;
@@ -225,15 +387,23 @@ button {
   cursor: pointer;
   transition: background 0.15s;
 }
-button:hover {
+.go:hover {
   background: #a92313;
 }
-button:active {
+.go:active {
   box-shadow: inset 0 3px 0 rgb(0 0 0 / 0.25);
 }
-button:disabled {
+.go:disabled {
   background: #5b6b70;
   cursor: progress;
+}
+.again {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .status:not(:empty) {
   margin-top: 0.7rem;

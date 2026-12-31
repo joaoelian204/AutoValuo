@@ -5,7 +5,7 @@ import { prefersReducedMotion } from "../lib/motion";
 
 const props = defineProps<{ price: string; year: string; loading: boolean; outdated: boolean }>();
 const letters = computed(() => [...props.price]);
-const size = computed(() => (letters.value.length > 7 ? 84 : 98));
+const size = computed(() => Math.min(98, 640 / letters.value.length));
 const body = ref<SVGGElement>();
 
 // Al pintar el precio, el auto rebota sobre la suspensión.

@@ -1,49 +1,72 @@
-<!-- Qué modelo se usa, con qué datos aprendió y qué no puede saber. -->
+<!-- Qué modelo se usa, con qué datos aprendió en cada país y qué no puede saber. -->
 <script setup lang="ts">
+import { computed } from "vue";
+import { formatDate, formatNumber } from "../lib/car";
+import type { CountryInfo } from "../lib/catalog";
 import { vEnter } from "../lib/motion";
-import SalesChart from "./SalesChart.vue";
+import DepreciationChart from "./DepreciationChart.vue";
 
-defineProps<{ age?: number; kept?: number }>();
+const props = defineProps<{ country: CountryInfo; brand: string }>();
+const percent = (share: number) => `${Math.round(share * 100)} %`;
+const adverts = computed(() => props.country.kind === "adverts");
 </script>
 
 <template>
   <section aria-labelledby="how-title">
     <div class="intro">
       <div>
-        <h2 id="how-title">Un modelo que aprendió de 299 ventas</h2>
+        <h2 id="how-title">
+          {{ country.name }}: aprendió de {{ formatNumber(country.rows) }} {{ adverts ? "anuncios" : "precios" }}
+        </h2>
         <p class="lead">
-          AutoValúo usa un modelo predictivo de aprendizaje automático: una regresión Ridge. Primero
-          estudió ventas reales y ahora estima qué parte de su precio de nuevo conserva tu auto.
+          AutoValúo usa un modelo de aprendizaje automático (árboles de decisión con refuerzo de gradiente).
+          Se entrena por separado en cada país con {{ country.brands }} marcas y {{ formatNumber(country.models) }} modelos.
         </p>
-        <p>
-          Para ponerlo a prueba, se le pidió el precio de ventas que no había visto. En la mitad de
-          los casos se alejó menos de un 12&nbsp;% del precio real.
+        <p v-if="adverts">
+          Para probarlo, se le escondieron anuncios y se le pidió su precio. En la mitad de los casos se
+          alejó menos de un {{ percent(country.errors.known.typical) }} de lo que pedía el vendedor.
+        </p>
+        <p v-else>
+          Si sabes la versión, parte de su precio de tabla. Si no, la estima: en versiones que nunca había
+          visto se alejó un {{ percent(country.errors.versions!.typical) }} de la tabla. Frente a miles de
+          anuncios reales de Argentina, el conjunto suele fallar un {{ percent(country.errors.known.typical) }};
+          en los demás países con tabla usamos ese mismo margen.
+        </p>
+        <p class="origin">
+          Fuente: <a :href="country.url" target="_blank" rel="noopener">{{ country.sourceName }}</a>,
+          {{ formatDate(country.date) }}.
+          <template v-if="country.code === 'chile'">
+            Es un valor para impuestos, así que lo ajustamos con anuncios reales de Mazda, los únicos que encontramos con uso libre.
+          </template>
+          <template v-if="country.fiscal">
+            Es un valor para impuestos y solo cubre los tres últimos años de fabricación.
+          </template>
         </p>
       </div>
-      <SalesChart :age="age" :kept="kept" />
+      <DepreciationChart v-if="country.curves.all.length > 5" :key="country.code" :country="country" :brand="brand" />
     </div>
 
     <div v-enter class="lists">
       <div>
         <h3>Tiene en cuenta</h3>
         <ul>
-          <li>Precio de nuevo y años de uso</li>
-          <li>Kilómetros y dueños anteriores</li>
-          <li>Combustible, transmisión y vendedor</li>
+          <li>Marca, modelo, versión y año</li>
+          <li>Kilómetros frente a lo normal a esa edad</li>
+          <li>Motor, transmisión, combustible y tracción</li>
         </ul>
       </div>
       <div>
         <h3>No puede saber</h3>
         <ul>
-          <li>Marca, modelo o equipamiento</li>
           <li>Choques, pintura o estado del motor</li>
-          <li>Cómo está hoy el mercado de tu ciudad</li>
+          <li>Extras, mantenimiento o papeles al día</li>
+          <li>Qué tan rápido quieres venderlo</li>
         </ul>
       </div>
     </div>
     <p>
-      Las ventas son de la India y llegan hasta 2018. Es un proyecto académico: úsalo para
-      orientarte, no como un avalúo oficial.
+      Cada mes, el proyecto busca tablas nuevas, vuelve a entrenar y solo las publica si pasan las pruebas.
+      Es una orientación, no un avalúo oficial.
     </p>
   </section>
 </template>
@@ -69,6 +92,9 @@ p {
 .lead {
   font-size: 1.2rem;
   margin-bottom: 1rem;
+}
+.origin {
+  margin-top: 1rem;
 }
 .lists {
   display: grid;
