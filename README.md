@@ -1,6 +1,6 @@
 # AutoValúo
 
-Calcula cuánto vale un auto usado a partir de su año, kilometraje, precio de nuevo y otros datos. El precio aparece pintado en el parabrisas, con un rango y una estimación de los próximos cinco años.
+Calcula cuánto vale un auto usado a partir de su año, kilometraje, precio de nuevo y otros datos. El precio aparece pintado en el parabrisas, con un rango, una explicación de qué lo hace bajar y una estimación de los próximos cinco años.
 
 <p align="center">
   <img src="docs/demo.gif" alt="Se llenan los datos de un auto y el precio aparece en el parabrisas" width="100%" />
@@ -54,6 +54,12 @@ Se entrena en un momento al arrancar, con las 299 ventas distintas de `backend/d
 
 El rango que se muestra es el que dejó dentro a 8 de cada 10 ventas en esas pruebas.
 
+La página muestra las ventas y la línea que aprendió el modelo. Si cambias los datos, vuelve a generar ese gráfico:
+
+```bash
+cd backend && python export_chart.py
+```
+
 ### Límites
 
 - Las ventas son de la India y llegan hasta 2018. El resultado orienta, no es un avalúo oficial.
@@ -76,12 +82,14 @@ backend/
 ├── app.py          rutas del API y comprobación de datos
 ├── model.py        entrenamiento y cálculo del precio
 ├── data/           ventas con las que aprende
+├── export_chart.py genera los puntos del gráfico de la página
 └── tests/          pruebas
 frontend-web/src/
 ├── components/     auto, formulario, resultado y secciones
-├── lib/            opciones, comprobaciones y formato de números
+├── data/           puntos del gráfico
+├── lib/            opciones, comprobaciones, formato y animaciones
 ├── services/       comunicación con el API
-└── config/         dirección del API
+└── config/         dirección del API y enlaces
 ```
 
 Las rutas del API están en [backend/README.md](backend/README.md).
