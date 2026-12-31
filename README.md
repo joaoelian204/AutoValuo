@@ -1,247 +1,95 @@
-# Sistema de Valoración de Vehículos Usados
+# AutoValúo
 
-Sistema completo con Machine Learning para predecir precios de vehículos usados.
+Calcula cuánto vale un auto usado a partir de su año, kilometraje, precio de nuevo y otros datos. El precio aparece pintado en el parabrisas, con un rango y una estimación de los próximos cinco años.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Estimación del precio de un vehículo en AutoValúo" width="100%" />
+  <img src="docs/demo.gif" alt="Se llenan los datos de un auto y el precio aparece en el parabrisas" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://valora-auto.vercel.app/"><b>🌐 Ver la demo en vivo</b></a>
+  <a href="https://valora-auto.vercel.app/"><b>Ver la demo en vivo</b></a>
 </p>
 
-## 🚀 Stack Tecnológico
+> La demo usa un servidor gratuito que se duerme cuando nadie lo usa. El primer cálculo puede tardar cerca de un minuto.
 
-- **Backend:** Python + Flask + Scikit-learn (Machine Learning)
-- **Frontend:** Vue 3 + TypeScript + Vite
-- **ML:** Random Forest Regressor con optimización de hiperparámetros
+## Tecnología
 
-## ⚡ Inicio Rápido
+- **Página:** Vue 3, TypeScript y Vite
+- **API:** Python, Flask y scikit-learn
 
-### 1. Instalar dependencias
+## Ejecutarlo
 
-**Frontend:**
+Con Docker, desde la carpeta del proyecto:
 
 ```bash
-npm run install:all
+docker compose up --build
 ```
 
-**Backend:**
+Abre http://localhost:8080.
+
+Sin Docker hacen falta Python 3.11 y Node 22.12 o superiores, y dos terminales:
 
 ```bash
+# Terminal 1: API en http://localhost:5000
 npm run install:backend
-```
-
-O manualmente:
-
-```bash
-cd backend
-pip install -r requirements.txt
-```
-
-### 2. Preparar datos
-
-Coloca el archivo `car_prediction_data.csv` en `backend/data/`
-
-### 3. Ejecutar el sistema
-
-**Opción A - Todo desde la raíz:**
-
-```bash
-# Backend (Terminal 1)
 npm run dev:backend
+```
 
-# Frontend (Terminal 2)
+```bash
+# Terminal 2: página en http://localhost:5173
+npm run install:all
 npm run dev:frontend
 ```
 
-**Opción B - Manualmente:**
+## Cómo calcula el precio
+
+El modelo (una regresión Ridge) no predice el precio directamente. Predice **qué parte de su precio de nuevo conserva el auto**, y así sirve igual para uno de 15.000 que para uno de 90.000.
+
+Se entrena en un momento al arrancar, con las 299 ventas distintas de `backend/data/car_prediction_data.csv`. Resultados con validación cruzada de 5 partes, donde cada venta se evalúa con un modelo que no la ha visto:
+
+| Medida | Resultado |
+| --- | --- |
+| R² | 0,969 |
+| Error típico (mediana) | 11,4 % del precio |
+
+El rango que se muestra es el que dejó dentro a 8 de cada 10 ventas en esas pruebas.
+
+### Límites
+
+- Las ventas son de la India y llegan hasta 2018. El resultado orienta, no es un avalúo oficial.
+- No conoce la marca, el modelo ni el estado del auto.
+- Casi todas las ventas de particulares son de motos, así que la diferencia entre particular y concesionario es poco segura.
+- La página avisa cuando el auto se sale de lo que hay en los datos.
+
+## Pruebas
 
 ```bash
-# Terminal 1 - Backend
-cd backend
-python app.py
-
-# Terminal 2 - Frontend
-cd frontend-web
-npm run dev
+pip install -r backend/requirements-dev.txt
+npm run test:backend
+npm run build:frontend
 ```
 
-### 4. Acceder a la aplicación
+## Carpetas
 
-- **Frontend:** http://localhost:5173
-- **Backend API:** http://localhost:5000
-- **API Health:** http://localhost:5000/api/health
-
-## 📁 Estructura del Proyecto
-
-```
-AutonomoMineria/
-├── backend/                    # Backend Flask + ML
-│   ├── app.py                 # Servidor Flask
-│   ├── model.py              # Modelo Machine Learning
-│   ├── requirements.txt      # Dependencias Python
-│   ├── data/                 # Datos de entrenamiento
-│   │   └── car_prediction_data.csv
-│   └── models/               # Modelos entrenados (generados)
-│       ├── car_price_model.pkl
-│       └── scaler.pkl
-│
-├── frontend-web/              # Frontend Vue
-│   ├── src/
-│   │   ├── components/       # Componentes Vue
-│   │   ├── config/          # Configuración API
-│   │   └── services/        # Servicios API
-│   ├── package.json
-│   └── vite.config.ts
-│
-└── package.json              # Scripts raíz
+```text
+backend/
+├── app.py          rutas del API y comprobación de datos
+├── model.py        entrenamiento y cálculo del precio
+├── data/           ventas con las que aprende
+└── tests/          pruebas
+frontend-web/src/
+├── components/     auto, formulario, resultado y secciones
+├── lib/            opciones, comprobaciones y formato de números
+├── services/       comunicación con el API
+└── config/         dirección del API
 ```
 
-## 🔌 Endpoints API
+Las rutas del API están en [backend/README.md](backend/README.md).
 
-### GET /api/health
+## Publicación
 
-Verificar estado del servidor
+Al subir cambios a `main`, Vercel publica la página. El API está en Render y se configura con `render.yaml`. La dirección del API se define en `frontend-web/.env.production`.
 
-```bash
-curl http://localhost:5000/api/health
-```
+## Licencia
 
-### POST /api/predict
-
-Predecir precio de vehículo
-
-```bash
-curl -X POST http://localhost:5000/api/predict \
-  -H "Content-Type: application/json" \
-  -d '{
-    "Year": 2015,
-    "Present_Price": 9.85,
-    "Kms_Driven": 6900,
-    "Fuel_Type": "Petrol",
-    "Seller_Type": "Dealer",
-    "Transmission": "Manual",
-    "Owner": 0
-  }'
-```
-
-### GET /api/model-info
-
-Obtener información del modelo
-
-```bash
-curl http://localhost:5000/api/model-info
-```
-
-## 📊 Resultados del Modelo
-
-- **R² Score:** 0.8732 (87.32% de precisión)
-- **MAE:** 0.8841
-- **RMSE:** 1.9593
-- **Algoritmo:** Random Forest Regressor
-- **Optimización:** GridSearchCV con 5-fold cross-validation
-
-## 🛠️ Scripts Disponibles
-
-Desde la raíz del proyecto:
-
-| Script                    | Descripción                        |
-| ------------------------- | ---------------------------------- |
-| `npm run install:all`     | Instalar dependencias del frontend |
-| `npm run install:backend` | Instalar dependencias del backend  |
-| `npm run dev:backend`     | Iniciar servidor backend           |
-| `npm run dev:frontend`    | Iniciar servidor frontend          |
-| `npm run build:frontend`  | Build del frontend para producción |
-
-## 🔧 Configuración
-
-### Backend (Python)
-
-- Puerto: 5000
-- CORS: Habilitado
-- Auto-entrenamiento: Si existe `data/car_prediction_data.csv`
-
-### Frontend (Vue)
-
-- Puerto: 5173
-- Proxy API: Configurado en `vite.config.ts`
-- Variables de entorno: `.env.development`
-
-## 📝 Flujo de Trabajo
-
-1. **Usuario ingresa datos** del vehículo en el formulario
-2. **Frontend valida** los datos localmente
-3. **Frontend envía** petición POST a `/api/predict`
-4. **Backend procesa** con modelo ML entrenado
-5. **Backend responde** con precio estimado + confianza
-6. **Frontend muestra** resultados con visualización
-
-## 🎯 Características del Sistema
-
-### Backend
-
-- ✅ API RESTful con Flask
-- ✅ Modelo ML persistente
-- ✅ Preprocesamiento automático
-- ✅ Validaciones robustas
-- ✅ Manejo de errores
-
-### Frontend
-
-- ✅ Interfaz moderna y responsive
-- ✅ Validación en tiempo real
-- ✅ TypeScript para type safety
-- ✅ Integración con API
-- ✅ Diseño adaptativo
-
-## 🚨 Troubleshooting
-
-### Backend no inicia
-
-```bash
-# Verificar Python
-python --version
-
-# Reinstalar dependencias
-cd backend
-pip install -r requirements.txt
-```
-
-### Frontend no inicia
-
-```bash
-# Verificar Node
-node --version
-
-# Reinstalar dependencias
-cd frontend-web
-npm install
-```
-
-### Error de conexión
-
-1. Verifica que el backend esté corriendo en puerto 5000
-2. Verifica que el frontend esté en puerto 5173
-3. Revisa los logs en ambas consolas
-
-## 📚 Documentación Adicional
-
-- [Backend README](backend/README.md)
-- [Frontend CONEXION](frontend-web/CONEXION.md)
-
-## 🤝 Contribuir
-
-1. Fork el proyecto
-2. Crea tu feature branch
-3. Commit tus cambios
-4. Push al branch
-5. Abre un Pull Request
-
-## 📄 Licencia
-
-MIT
-
----
-
-**¡Hecho con ❤️ y Machine Learning!** 🚗💨
+[MIT](LICENSE)
