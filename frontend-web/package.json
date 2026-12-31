@@ -9,10 +9,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "chart.js": "^4.5.1",
-    "lucide-vue-next": "^0.563.0",
-    "vue": "^3.5.24",
-    "vue-chartjs": "^5.3.3"
+    "@fontsource/barlow": "^6.0.2",
+    "@fontsource/barlow-condensed": "^6.0.2",
+    "@fontsource/knewave": "^6.0.0",
+    "vue": "^3.5.24"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

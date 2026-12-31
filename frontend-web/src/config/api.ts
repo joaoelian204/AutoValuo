@@ -1,22 +1,6 @@
-// Configuración del API Backend
-// Las URLs se configuran en archivos .env.development y .env.production
-// Vite carga automáticamente el archivo correcto según el modo
+// Dirección del API. Vacía significa "este mismo sitio": en desarrollo la reenvía
+// Vite y en Docker la reenvía nginx. En producción se define en .env.production.
+export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "";
 
-export const API_CONFIG = {
-  BASE_URL: import.meta.env.VITE_API_BASE_URL,
-  ENDPOINTS: {
-    HEALTH: "/api/health",
-    PREDICT: "/api/predict",
-    TRAIN: "/api/train",
-    MODEL_INFO: "/api/model-info",
-    DEPRECIATION: "/api/depreciation-curve",
-  },
-  TIMEOUT: 30000, // 30 segundos
-};
-
-// Helper para construir URLs completas
-export const getApiUrl = (
-  endpoint: keyof typeof API_CONFIG.ENDPOINTS,
-): string => {
-  return `${API_CONFIG.BASE_URL}${API_CONFIG.ENDPOINTS[endpoint]}`;
-};
+// El servidor gratuito se duerme si nadie lo usa y tarda cerca de un minuto en despertar.
+export const API_TIMEOUT = 100_000;
