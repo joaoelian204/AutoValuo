@@ -60,7 +60,7 @@ El modelo se guarda como datos (`backend/data/countries/`), así que el servidor
 | Brasil | Tabla FIPE, [recopilada en Kaggle](https://www.kaggle.com/datasets/caiquedourado/fipe-ficha-tecnica-veiculos) (CC BY 4.0) | oct. 2026 | 26.650 precios | sí |
 | Chile | [SII](https://www.sii.cl/), tasación de vehículos | 2026 | 47.774 precios | sí |
 | Perú | [MEF](https://www.gob.pe/mef), valores referenciales | 2026 | 41.943 precios | sí |
-| Ecuador | Anuncios de Patiotuerca y Autocosmos ([J. Stay](https://www.kaggle.com/joshuastay), ODbL, y [C. Alcívar](https://zenodo.org/records/7332611), CC BY 4.0) | feb. 2023 | 14.390 anuncios | no |
+| Ecuador | Anuncios de Patiotuerca y Autocosmos ([J. Stay](https://www.kaggle.com/joshuastay), ODbL, y [C. Alcívar](https://zenodo.org/records/7332611), CC BY 4.0) | feb. 2023 | 13.805 anuncios | no |
 
 El peso de los kilómetros y el error se miden también con 7.708 [anuncios de Argentina](https://www.kaggle.com/datasets/arielras/cars-publications-prices-mercadolibrearg) (MIT, 2024) y 701 [anuncios de Mazda en Chile](https://www.kaggle.com/datasets/pabloarriagadaojeda/mazda-vehicles-posted-on-chileautoscl) (CC0, 2023). Los archivos de `backend/data/listings/` están limpios: no llevan placas ni datos de vendedores. El de Ecuador se comparte con la licencia ODbL de su origen.
 
@@ -70,20 +70,21 @@ Se comprueba con autos que el modelo no ha visto. Es el error de la mitad de los
 
 | Prueba | Resultado |
 | --- | --- |
-| Ecuador, frente a anuncios escondidos | 7,6 % |
+| Ecuador, frente a anuncios escondidos | 7,3 % (de 6 % en autos corrientes a 20 % en los de más de 20 años con pocos anuncios) |
 | Argentina, tabla y kilómetros frente a anuncios reales | 15 % |
 | Versiones escondidas de la tabla | Argentina 7 %, Chile 8,5 %, Brasil 10 %, Perú 11 % |
 
 En Brasil, Chile y Perú no hay anuncios de uso libre suficientes, así que la página muestra el margen medido en Argentina.
 
-También se comparó con 26 precios publicados en internet (diciembre de 2026, salvo los de Ecuador, que no muestran fecha): 24 cayeron dentro del rango que enseña la página. Es una muestra pequeña, buena como control y no como medida exacta.
+También se comparó con 36 precios publicados en internet (diciembre de 2026, salvo los de Ecuador, que no muestran fecha): 29 cayeron dentro del rango que enseña la página. Es una muestra pequeña, buena como control y no como medida exacta.
 
 ### Límites
 
 - Es una orientación, no un avalúo oficial: no conoce choques, mantenimiento ni extras.
 - Ecuador no publica una tabla. Se usan anuncios de 2022 y 2023, comparando autos de la misma edad.
 - Las tablas de Chile y Perú son para impuestos. La de Chile se ajusta con los anuncios de Mazda; la de Perú solo cubre los tres últimos años de fabricación.
-- No hay autos anteriores a 1995.
+- Los anuncios dicen lo que se pide, no lo que se paga. Los precios exagerados casi no cuentan al entrenar.
+- Fuera de Ecuador no hay autos anteriores a 1995.
 
 ## Actualización automática
 
