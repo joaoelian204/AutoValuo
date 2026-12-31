@@ -131,7 +131,7 @@ async function calculate() {
   grid-template-columns: minmax(0, 1fr) 430px;
   grid-template-rows: auto auto 1fr;
   column-gap: clamp(2rem, 5vw, 5rem);
-  padding: 4.5rem max(1.25rem, (100vw - 1200px) / 2) 0;
+  padding: 5.75rem max(1.25rem, (100vw - 1200px) / 2) 0;
   overflow: clip;
 }
 .pennants {

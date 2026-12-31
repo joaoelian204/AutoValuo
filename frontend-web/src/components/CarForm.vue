@@ -280,7 +280,7 @@ fieldset {
 }
 .countries > div {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(3.9rem, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.2rem;
   margin-top: 0.3rem;
 }
@@ -417,5 +417,19 @@ fieldset {
 .failure {
   margin-top: 0.8rem;
   font-size: 1rem;
+}
+@media (max-width: 480px) {
+  .countries > div {
+    gap: 0;
+  }
+  .countries span {
+    padding-inline: 0;
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 370px) {
+  .countries > div {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 </style>
