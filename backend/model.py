@@ -1,301 +1,176 @@
-import os
-import pickle
+"""Modelo que estima cuánto vale un vehículo usado.
+
+No predice el precio directamente, sino qué parte de su precio de nuevo conserva.
+Así un auto de 15.000 y otro de 90.000 se tratan con la misma regla y el resultado
+no se queda pegado al precio máximo que aparece en los datos.
+"""
+
+from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import (
-    GradientBoostingRegressor,
-)
+from sklearn.linear_model import RidgeCV
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.model_selection import KFold, cross_val_predict
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+DATA_DIR = Path(__file__).resolve().parent / 'data'
+BASE_DATA = DATA_DIR / 'car_prediction_data.csv'
+# Si alguien reentrena con /api/train, su archivo se guarda aquí y tiene prioridad.
+CUSTOM_DATA = DATA_DIR / 'custom_training_data.csv'
+
+FUELS = ('Petrol', 'Diesel', 'CNG')
+SELLERS = ('Dealer', 'Individual')
+TRANSMISSIONS = ('Manual', 'Automatic')
+
+REQUIRED_COLUMNS = ['Year', 'Selling_Price', 'Present_Price', 'Kms_Driven',
+                    'Fuel_Type', 'Seller_Type', 'Transmission', 'Owner']
+FEATURES = ['Vehicle_Age', 'Kms_Log', 'Owner', 'Price_Log', 'Fuel_Diesel',
+            'Fuel_CNG', 'Seller_Individual', 'Transmission_Manual']
+
+MIN_ROWS = 50
+KMS_PER_YEAR = 12000  # uso anual que se supone al proyectar los próximos años
 
 
 class CarPricePredictor:
-    """
-    Clase para manejar el modelo de predicción de precios de vehículos usados.
-    Implementa el pipeline completo de ML: preprocesamiento, entrenamiento y predicción.
-    """
-
-    def __init__(self, model_path='models/car_price_model.pkl',
-                 scaler_path='models/scaler.pkl',
-                 features_path='models/feature_names.pkl'):
-        self.model = None
-        self.scaler = None
-        self.model_path = model_path
-        self.scaler_path = scaler_path
-        self.features_path = features_path
-        self.feature_names = None
+    def __init__(self):
+        self.pipeline = None
         self.metrics = {}
-
-        # Intentar cargar modelo existente
-        self._load_model()
-
-    def _load_model(self):
-        """Cargar modelo, scaler y feature_names guardados si existen"""
-        try:
-            if os.path.exists(self.model_path) and os.path.exists(self.scaler_path):
-                with open(self.model_path, 'rb') as f:
-                    self.model = pickle.load(f)
-                with open(self.scaler_path, 'rb') as f:
-                    self.scaler = pickle.load(f)
-                # Cargar feature_names si existe
-                if os.path.exists(self.features_path):
-                    with open(self.features_path, 'rb') as f:
-                        self.feature_names = pickle.load(f)
-                print("✓ Modelo y scaler cargados exitosamente")
-        except Exception as e:
-            print(f"No se pudo cargar el modelo existente: {e}")
-
-    def _save_model(self):
-        """Guardar modelo, scaler y feature_names entrenados"""
-        try:
-            os.makedirs(os.path.dirname(self.model_path), exist_ok=True)
-            os.makedirs(os.path.dirname(self.scaler_path), exist_ok=True)
-
-            with open(self.model_path, 'wb') as f:
-                pickle.dump(self.model, f)
-            with open(self.scaler_path, 'wb') as f:
-                pickle.dump(self.scaler, f)
-            # Guardar feature_names
-            with open(self.features_path, 'wb') as f:
-                pickle.dump(self.feature_names, f)
-            print("✓ Modelo y scaler guardados exitosamente")
-        except Exception as e:
-            print(f"Error al guardar el modelo: {e}")
-
-    def preprocess_data(self, df, is_training=True):
-        """
-        Preprocesar los datos: limpiar, escalar y codificar variables categóricas
-
-        Args:
-            df: DataFrame con los datos
-            is_training: Si es True, ajusta el scaler. Si es False, solo transforma.
-
-        Returns:
-            DataFrame procesado
-        """
-        df = df.copy()
-
-        # Obtener el año actual para calcular la edad
-        current_year = pd.Timestamp.now().year
-
-        # 1. Ingeniería de características
-        # Crear nueva característica: Edad del vehículo
-        df['Vehicle_Age'] = current_year - df['Year']
-
-        # Crear característica: Kilometraje por año (uso promedio)
-        df['Kms_Per_Year'] = df['Kms_Driven'] / (df['Vehicle_Age'] + 1)
-
-        # Crear característica: Ratio de depreciación esperada
-        df['Age_Squared'] = df['Vehicle_Age'] ** 2
-
-        # 1. Eliminar duplicados (solo en entrenamiento)
-        if is_training:
-            df.drop_duplicates(inplace=True)
-
-            # 2. Eliminar outliers usando IQR (solo en entrenamiento)
-            # Para Selling_Price
-            if 'Selling_Price' in df.columns:
-                Q1 = df['Selling_Price'].quantile(0.05)
-                Q3 = df['Selling_Price'].quantile(0.95)
-                df = df[(df['Selling_Price'] >= Q1) &
-                        (df['Selling_Price'] <= Q3)]
-
-            # Eliminar vehículos con kilometraje extremo
-            df = df[df['Kms_Driven'] < 500000]
-
-        # 3. Estandarización de variables numéricas
-        cols_to_scale = ['Present_Price', 'Kms_Driven',
-                         'Vehicle_Age', 'Kms_Per_Year', 'Age_Squared']
-
-        if is_training:
-            self.scaler = StandardScaler()
-            df[cols_to_scale] = self.scaler.fit_transform(df[cols_to_scale])
-        else:
-            if self.scaler is None:
-                raise ValueError(
-                    "El scaler no ha sido ajustado. Entrena el modelo primero.")
-            df[cols_to_scale] = self.scaler.transform(df[cols_to_scale])
-
-        # 4. One-Hot Encoding para variables categóricas
-        categorical_cols = ['Fuel_Type', 'Seller_Type', 'Transmission']
-        df_encoded = pd.get_dummies(
-            df, columns=categorical_cols, drop_first=True)
-
-        # Eliminar columna Year ya que tenemos Vehicle_Age
-        if 'Year' in df_encoded.columns:
-            df_encoded = df_encoded.drop('Year', axis=1)
-
-        return df_encoded
-
-    def train_model(self, data_path):
-        """
-        Entrenar el modelo con datos desde un archivo CSV
-
-        Args:
-            data_path: Ruta al archivo CSV con los datos de entrenamiento
-
-        Returns:
-            Dictionary con las métricas de evaluación
-        """
-        print(f"📚 Cargando datos desde {data_path}...")
-        df = pd.read_csv(data_path)
-
-        print(f"✓ Datos cargados: {df.shape[0]} filas, {df.shape[1]} columnas")
-
-        # Preprocesar datos
-        print("🔧 Preprocesando datos...")
-        df_processed = self.preprocess_data(df, is_training=True)
-
-        # Separar características (X) y variable objetivo (y)
-        # Eliminar 'Car_Name' si existe y 'Selling_Price' que es el target
-        cols_to_drop = ['Selling_Price']
-        if 'Car_Name' in df_processed.columns:
-            cols_to_drop.append('Car_Name')
-
-        X = df_processed.drop(cols_to_drop, axis=1)
-        y = df_processed['Selling_Price']
-
-        # Guardar nombres de características
-        self.feature_names = list(X.columns)
-
-        print(f"✓ Características: {X.shape[1]}")
-        print(f"✓ Muestras después de limpieza: {X.shape[0]}")
-
-        # Dividir en entrenamiento y prueba (80/20)
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.2, random_state=42
-        )
-
-        print(f"✓ Conjunto de entrenamiento: {X_train.shape[0]} muestras")
-        print(f"✓ Conjunto de prueba: {X_test.shape[0]} muestras")
-
-        # Usar Gradient Boosting con búsqueda de hiperparámetros expandida
-        print("🔍 Buscando mejores hiperparámetros con Gradient Boosting...")
-        param_grid = {
-            'n_estimators': [100, 200, 300],
-            'max_depth': [3, 5, 7, 10],
-            'learning_rate': [0.01, 0.05, 0.1],
-            'min_samples_split': [2, 5],
-            'subsample': [0.8, 1.0]
-        }
-
-        gb_grid = GridSearchCV(
-            estimator=GradientBoostingRegressor(random_state=42),
-            param_grid=param_grid,
-            cv=5,
-            scoring='r2',
-            n_jobs=-1,
-            verbose=1
-        )
-
-        # Entrenar modelo
-        print("🚀 Entrenando modelo Gradient Boosting...")
-        gb_grid.fit(X_train, y_train)
-
-        # Guardar el mejor modelo
-        self.model = gb_grid.best_estimator_
-
-        print(f"✓ Mejores hiperparámetros: {gb_grid.best_params_}")
-
-        # Evaluar modelo
-        print("📊 Evaluando modelo...")
-        y_pred = self.model.predict(X_test)
-
-        # Calcular métricas
-        mae = mean_absolute_error(y_test, y_pred)
-        mse = mean_squared_error(y_test, y_pred)
-        rmse = np.sqrt(mse)
-        r2 = r2_score(y_test, y_pred)
-
-        self.metrics = {
-            'mae': float(mae),
-            'mse': float(mse),
-            'rmse': float(rmse),
-            'r2_score': float(r2),
-            'best_params': gb_grid.best_params_
-        }
-
-        print("\n" + "="*50)
-        print("📈 RESULTADOS DEL ENTRENAMIENTO")
-        print("="*50)
-        print(f"MAE (Error Absoluto Medio):     {mae:.4f}")
-        print(f"RMSE (Raíz del Error Cuadrático): {rmse:.4f}")
-        print(f"R² Score (Bondad de ajuste):    {r2:.4f}")
-        print("="*50 + "\n")
-
-        # Guardar modelo
-        self._save_model()
-
-        return self.metrics
-
-    def predict(self, input_data):
-        """
-        Predecir el precio de un vehículo
-
-        Args:
-            input_data: Dictionary con las características del vehículo
-
-        Returns:
-            Precio predicho (float)
-        """
-        if self.model is None:
-            print("Error: El modelo no está entrenado")
-            return None
-
-        # Crear DataFrame con los datos de entrada
-        df = pd.DataFrame([input_data])
-
-        # Preprocesar datos
-        df_processed = self.preprocess_data(df, is_training=False)
-
-        # Asegurar que tenemos todas las características necesarias
-        # (el one-hot encoding puede crear diferentes columnas)
-        for col in self.feature_names:
-            if col not in df_processed.columns:
-                df_processed[col] = 0
-
-        # Ordenar columnas para que coincidan con el entrenamiento
-        df_processed = df_processed[self.feature_names]
-
-        # Realizar predicción
-        prediction = self.model.predict(df_processed)[0]
-
-        return prediction
+        self.limits = {}
+        self.residual_range = (0.0, 0.0)
 
     def is_trained(self):
-        """Verificar si el modelo está entrenado"""
-        return self.model is not None
+        return self.pipeline is not None
 
-    def get_model_confidence(self):
-        """Obtener el nivel de confianza del modelo (R² score)"""
-        if 'r2_score' in self.metrics:
-            return self.metrics['r2_score']
-        return 0.0
+    def load_default(self):
+        """Entrena con los datos propios si existen; si no, con los del proyecto."""
+        self.train(CUSTOM_DATA if CUSTOM_DATA.exists() else BASE_DATA)
 
-    def get_model_info(self):
-        """Obtener información sobre el modelo entrenado"""
-        if not self.is_trained():
-            return None
+    @staticmethod
+    def read_data(path):
+        """Lee y comprueba un CSV. Lanza ValueError si no sirve para entrenar."""
+        try:
+            df = pd.read_csv(path)
+        except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as error:
+            raise ValueError('El archivo no es un CSV válido') from error
 
-        return {
-            'algorithm': 'Gradient Boosting Regressor',
-            'n_features': len(self.feature_names) if self.feature_names else 0,
-            'feature_names': self.feature_names,
-            'metrics': self.metrics,
-            'trained': True
+        missing = [column for column in REQUIRED_COLUMNS if column not in df.columns]
+        if missing:
+            raise ValueError(f"Faltan columnas: {', '.join(missing)}")
+
+        df = df.drop_duplicates()
+        for column in ('Year', 'Selling_Price', 'Present_Price', 'Kms_Driven', 'Owner'):
+            df[column] = pd.to_numeric(df[column], errors='coerce')
+        df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=REQUIRED_COLUMNS)
+        df = df[(df['Selling_Price'] > 0) & (df['Present_Price'] > 0)
+                & (df['Kms_Driven'] >= 0)
+                & df['Fuel_Type'].isin(FUELS)
+                & df['Seller_Type'].isin(SELLERS)
+                & df['Transmission'].isin(TRANSMISSIONS)]
+
+        if len(df) < MIN_ROWS:
+            raise ValueError(f'Hacen falta al menos {MIN_ROWS} filas válidas')
+        return df.reset_index(drop=True)
+
+    def _features(self, df, reference_year):
+        low, high = self.limits['price']
+        return pd.DataFrame({
+            'Vehicle_Age': reference_year - df['Year'],
+            'Kms_Log': np.log1p(df['Kms_Driven'] / 10000),
+            'Owner': df['Owner'].clip(upper=3),
+            # Fuera de los precios conocidos se mantiene el comportamiento del borde.
+            'Price_Log': np.log(df['Present_Price'].clip(low, high)),
+            'Fuel_Diesel': df['Fuel_Type'] == 'Diesel',
+            'Fuel_CNG': df['Fuel_Type'] == 'CNG',
+            'Seller_Individual': df['Seller_Type'] == 'Individual',
+            'Transmission_Manual': df['Transmission'] == 'Manual',
+        }, columns=FEATURES).astype(float)
+
+    def train(self, path):
+        df = self.read_data(path)
+
+        # La edad se cuenta desde el último año de los datos, que es cuando se vendieron.
+        # Contarla desde hoy haría creer al modelo que un auto de 10 años está recién salido.
+        reference_year = int(df['Year'].max())
+        self.limits = {
+            'age': int(reference_year - df['Year'].min()),
+            'kms': int(df['Kms_Driven'].max()),
+            'price': (float(df['Present_Price'].min()), float(df['Present_Price'].max())),
         }
 
-    def get_feature_importance(self):
-        """Obtener la importancia de cada característica"""
-        if not self.is_trained() or self.feature_names is None:
-            return None
+        features = self._features(df, reference_year)
+        kept_value = np.log(df['Selling_Price'] / df['Present_Price'])
+        pipeline = make_pipeline(StandardScaler(), RidgeCV(np.logspace(-2, 2, 9)))
 
-        importances = self.model.feature_importances_
-        feature_importance = pd.DataFrame({
-            'feature': self.feature_names,
-            'importance': importances
-        }).sort_values('importance', ascending=False)
+        # Cada venta se evalúa con un modelo que no la ha visto.
+        folds = KFold(n_splits=5, shuffle=True, random_state=42)
+        predicted_log = cross_val_predict(pipeline, features, kept_value, cv=folds)
+        predicted = np.exp(predicted_log) * df['Present_Price']
+        real = df['Selling_Price']
 
-        return feature_importance.to_dict('records')
+        self.residual_range = tuple(np.quantile(kept_value - predicted_log, [0.1, 0.9]))
+        self.metrics = {
+            'mae': float(mean_absolute_error(real, predicted)),
+            'rmse': float(np.sqrt(mean_squared_error(real, predicted))),
+            'r2_score': float(r2_score(real, predicted)),
+            'typical_error': float(np.median(np.abs(predicted - real) / real)),
+            'samples': len(df),
+            'data_year': reference_year,
+        }
+        self.pipeline = pipeline.fit(features, kept_value)
+        return self.metrics
+
+    def _estimate(self, car, current_year):
+        features = self._features(pd.DataFrame([car]), current_year)
+        kept = float(np.exp(self.pipeline.predict(features)[0]))
+        # Un usado no vale más que el mismo auto nuevo.
+        return min(kept, 1.0)
+
+    def predict(self, car, current_year=None):
+        """Devuelve precio, rango y proyección, en las mismas unidades que Present_Price."""
+        if not self.is_trained():
+            raise RuntimeError('El modelo no está entrenado')
+
+        current_year = current_year or date.today().year
+        price = car['Present_Price']
+        kept = self._estimate(car, current_year)
+        low, high = (min(kept * float(np.exp(r)), 1.0) for r in self.residual_range)
+
+        projection = []
+        for years in range(6):
+            future = {**car, 'Kms_Driven': car['Kms_Driven'] + years * KMS_PER_YEAR}
+            projection.append({
+                'year': current_year + years,
+                'price': self._estimate(future, current_year + years) * price,
+            })
+
+        return {
+            'price': kept * price,
+            'min': low * price,
+            'max': high * price,
+            'kept': kept,
+            'projection': projection,
+            'warnings': self._warnings(car, current_year),
+        }
+
+    def _warnings(self, car, current_year):
+        """Avisa cuando el auto se sale de lo que hay en los datos."""
+        warnings = []
+        if current_year - car['Year'] > self.limits['age']:
+            warnings.append(f"Los datos no tienen autos de más de {self.limits['age']} años.")
+        if car['Kms_Driven'] > self.limits['kms']:
+            warnings.append('El kilometraje es mayor que el de cualquier auto de los datos.')
+        if car['Present_Price'] > self.limits['price'][1]:
+            warnings.append('El precio de nuevo es mayor que el de cualquier auto de los datos.')
+        return warnings
+
+    def info(self):
+        return {
+            'algorithm': 'Ridge sobre el valor conservado',
+            'n_features': len(FEATURES),
+            'feature_names': FEATURES,
+            'metrics': self.metrics,
+            'trained': self.is_trained(),
+        }

@@ -1,229 +1,181 @@
-import os
+"""API de valoración de vehículos usados."""
 
-import pandas as pd
+import hmac
+import math
+import os
+import tempfile
+from datetime import date
+from pathlib import Path
+
 from flask import Flask, jsonify, request
 from flask_cors import CORS
-from model import CarPricePredictor
+from werkzeug.exceptions import HTTPException
+
+from model import CUSTOM_DATA, FUELS, SELLERS, TRANSMISSIONS, CarPricePredictor
+
+MIN_YEAR = 1990
+MAX_PRICE = 500  # en miles
+MAX_KMS = 1_000_000
 
 app = Flask(__name__)
-CORS(app)  # Habilitar CORS para permitir peticiones desde el frontend
+app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024
+CORS(app)
 
-# Inicializar el predictor
 predictor = CarPricePredictor()
+predictor.load_default()
 
 
-@app.route('/api/health', methods=['GET'])
+class InvalidCar(ValueError):
+    """Los datos del vehículo no son válidos."""
+
+
+def read_number(data, field, whole=False):
+    value = data[field]
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        number = float(value)
+        if not math.isfinite(number) or (whole and not number.is_integer()):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise InvalidCar(f'El campo {field} debe ser un número válido') from None
+    return int(number) if whole else number
+
+
+def read_car(data, current_year):
+    """Comprueba la petición y devuelve solo los campos que usa el modelo."""
+    if not isinstance(data, dict):
+        raise InvalidCar('Envía los datos del vehículo en formato JSON')
+
+    for field in ('Year', 'Present_Price', 'Kms_Driven', 'Fuel_Type',
+                  'Seller_Type', 'Transmission', 'Owner'):
+        if field not in data:
+            raise InvalidCar(f'Falta el campo requerido: {field}')
+
+    car = {
+        'Year': read_number(data, 'Year', whole=True),
+        'Present_Price': read_number(data, 'Present_Price'),
+        'Kms_Driven': read_number(data, 'Kms_Driven', whole=True),
+        'Owner': read_number(data, 'Owner', whole=True),
+        'Fuel_Type': data['Fuel_Type'],
+        'Seller_Type': data['Seller_Type'],
+        'Transmission': data['Transmission'],
+    }
+
+    if not MIN_YEAR <= car['Year'] <= current_year:
+        raise InvalidCar(f'El año debe estar entre {MIN_YEAR} y {current_year}')
+    if not 0 < car['Present_Price'] <= MAX_PRICE:
+        raise InvalidCar(f'El precio debe ser mayor a 0 y de {MAX_PRICE} mil como máximo')
+    if not 0 <= car['Kms_Driven'] <= MAX_KMS:
+        raise InvalidCar(f'El kilometraje debe estar entre 0 y {MAX_KMS}')
+    if car['Fuel_Type'] not in FUELS:
+        raise InvalidCar('Tipo de combustible inválido')
+    if car['Seller_Type'] not in SELLERS:
+        raise InvalidCar('Tipo de vendedor inválido')
+    if car['Transmission'] not in TRANSMISSIONS:
+        raise InvalidCar('Tipo de transmisión inválido')
+    if car['Owner'] not in (0, 1, 2, 3):
+        raise InvalidCar('Número de dueños inválido')
+    return car
+
+
+@app.get('/api/health')
 def health_check():
-    """Endpoint para verificar que el servidor está funcionando"""
     return jsonify({
         'status': 'ok',
         'message': 'Backend de valoración de vehículos funcionando correctamente',
-        'model_trained': predictor.is_trained()
+        'model_trained': predictor.is_trained(),
     })
 
 
-@app.route('/api/train', methods=['POST'])
-def train_model():
-    """Endpoint para entrenar el modelo con nuevos datos"""
-    try:
-        # Verificar si se envió un archivo CSV
-        if 'file' not in request.files:
-            return jsonify({'error': 'No se proporcionó archivo de datos'}), 400
-
-        file = request.files['file']
-
-        if file.filename == '':
-            return jsonify({'error': 'Archivo vacío'}), 400
-
-        # Guardar temporalmente el archivo
-        filepath = os.path.join('data', 'temp_training_data.csv')
-        os.makedirs('data', exist_ok=True)
-        file.save(filepath)
-
-        # Entrenar el modelo
-        metrics = predictor.train_model(filepath)
-
-        # Limpiar archivo temporal
-        os.remove(filepath)
-
-        return jsonify({
-            'message': 'Modelo entrenado exitosamente',
-            'metrics': metrics
-        })
-
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/api/predict', methods=['POST'])
+@app.post('/api/predict')
 def predict():
-    """Endpoint principal para predecir el precio de un vehículo"""
+    current_year = date.today().year
     try:
-        # Obtener datos del request
-        data = request.get_json()
+        car = read_car(request.get_json(silent=True), current_year)
+    except InvalidCar as error:
+        return jsonify({'error': str(error)}), 400
 
-        # Validar que se recibieron todos los campos necesarios
-        required_fields = ['Year', 'Present_Price', 'Kms_Driven', 'Fuel_Type',
-                           'Seller_Type', 'Transmission', 'Owner']
-
-        for field in required_fields:
-            if field not in data:
-                return jsonify({'error': f'Falta el campo requerido: {field}'}), 400
-
-        # Validar tipos de datos
-        try:
-            data['Year'] = int(data['Year'])
-            data['Present_Price'] = float(data['Present_Price'])
-            data['Kms_Driven'] = int(data['Kms_Driven'])
-            data['Owner'] = int(data['Owner'])
-        except ValueError:
-            return jsonify({'error': 'Los datos numéricos tienen formato incorrecto'}), 400
-
-        # Validaciones de negocio
-        current_year = pd.Timestamp.now().year
-        if data['Year'] < 1990 or data['Year'] > current_year:
-            return jsonify({'error': f'El año debe estar entre 1990 y {current_year}'}), 400
-
-        if data['Present_Price'] <= 0:
-            return jsonify({'error': 'El precio debe ser mayor a 0'}), 400
-
-        if data['Kms_Driven'] < 0:
-            return jsonify({'error': 'El kilometraje no puede ser negativo'}), 400
-
-        if data['Fuel_Type'] not in ['Petrol', 'Diesel', 'CNG']:
-            return jsonify({'error': 'Tipo de combustible inválido'}), 400
-
-        if data['Seller_Type'] not in ['Dealer', 'Individual']:
-            return jsonify({'error': 'Tipo de vendedor inválido'}), 400
-
-        if data['Transmission'] not in ['Manual', 'Automatic']:
-            return jsonify({'error': 'Tipo de transmisión inválido'}), 400
-
-        if data['Owner'] not in [0, 1, 2, 3]:
-            return jsonify({'error': 'Número de dueños inválido'}), 400
-
-        # Realizar la predicción
-        prediction = predictor.predict(data)
-
-        if prediction is None:
-            return jsonify({'error': 'El modelo no está entrenado. Por favor, entrena el modelo primero.'}), 503
-
-        # Calcular rango de confianza (±10%)
-        estimated_price = float(prediction)
-        confidence = predictor.get_model_confidence()
-
-        # Calcular rango basado en la confianza
-        margin = 0.15 if confidence < 0.8 else 0.10  # Más margen si hay baja confianza
-        price_min = estimated_price * (1 - margin)
-        price_max = estimated_price * (1 + margin)
-
-        # Preparar respuesta
-        response = {
-            'estimatedPrice': round(estimated_price, 2),
-            'priceRange': {
-                'min': round(price_min, 2),
-                'max': round(price_max, 2)
-            },
-            'confidence': round(confidence * 100, 2),  # Convertir a porcentaje
-            'message': get_confidence_message(confidence),
-            'details': {
-                'vehicleAge': current_year - data['Year'],
-                'depreciationFactor': calculate_depreciation(data['Year'], current_year),
-                'mileageCategory': categorize_mileage(data['Kms_Driven'])
-            }
-        }
-
-        return jsonify(response)
-
-    except Exception as e:
-        print(f"Error en predicción: {str(e)}")
-        return jsonify({'error': f'Error al procesar la solicitud: {str(e)}'}), 500
+    result = predictor.predict(car, current_year)
+    metrics = predictor.metrics
+    return jsonify({
+        'estimatedPrice': round(result['price'], 3),
+        'priceRange': {'min': round(result['min'], 3), 'max': round(result['max'], 3)},
+        'confidence': round(max(metrics['r2_score'], 0) * 100, 2),
+        'typicalError': round(metrics['typical_error'] * 100, 1),
+        'message': 'Estimación orientativa' if result['warnings'] else 'Estimación basada en ventas parecidas',
+        'warnings': result['warnings'],
+        'projection': [{'year': p['year'], 'price': round(p['price'], 3)}
+                       for p in result['projection']],
+        'details': {
+            'vehicleAge': current_year - car['Year'],
+            'depreciationFactor': round(result['kept'], 4),
+            'mileageCategory': categorize_mileage(car['Kms_Driven']),
+        },
+    })
 
 
-@app.route('/api/model-info', methods=['GET'])
+@app.get('/api/model-info')
 def model_info():
-    """Endpoint para obtener información sobre el modelo entrenado"""
+    return jsonify({'trained': predictor.is_trained(), 'info': predictor.info()})
+
+
+@app.post('/api/train')
+def train_model():
+    """Reentrena con otro CSV. Solo funciona si el servidor tiene TRAIN_TOKEN."""
+    global predictor
+
+    token = os.environ.get('TRAIN_TOKEN', '')
+    if not token:
+        return jsonify({'error': 'El entrenamiento está desactivado en este servidor'}), 403
+    sent = request.headers.get('Authorization', '').removeprefix('Bearer ')
+    if not hmac.compare_digest(sent.encode(), token.encode()):
+        return jsonify({'error': 'No autorizado'}), 401
+
+    file = request.files.get('file')
+    if file is None or not file.filename:
+        return jsonify({'error': 'No se proporcionó archivo de datos'}), 400
+
+    # Se entrena aparte: si el archivo no sirve, el modelo actual sigue intacto.
+    handle, name = tempfile.mkstemp(suffix='.csv', dir=CUSTOM_DATA.parent)
+    os.close(handle)
+    temporary = Path(name)
     try:
-        if not predictor.is_trained():
-            return jsonify({
-                'trained': False,
-                'message': 'El modelo no ha sido entrenado aún'
-            })
+        file.save(temporary)
+        candidate = CarPricePredictor()
+        metrics = candidate.train(temporary)
+        temporary.replace(CUSTOM_DATA)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+    finally:
+        temporary.unlink(missing_ok=True)
 
-        info = predictor.get_model_info()
-        return jsonify({
-            'trained': True,
-            'info': info
-        })
-
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    predictor = candidate
+    return jsonify({'message': 'Modelo entrenado exitosamente', 'metrics': metrics})
 
 
-def get_confidence_message(confidence):
-    """Generar mensaje basado en el nivel de confianza"""
-    if confidence >= 0.9:
-        return "Estimación muy confiable basada en datos similares"
-    elif confidence >= 0.8:
-        return "Estimación confiable con buena precisión"
-    elif confidence >= 0.7:
-        return "Estimación moderadamente confiable"
-    else:
-        return "Estimación aproximada, puede variar según el mercado"
+@app.errorhandler(HTTPException)
+def http_error(error):
+    return jsonify({'error': error.description}), error.code
 
 
-def calculate_depreciation(year, current_year):
-    """Calcular factor de depreciación"""
-    age = current_year - year
-    # Depreciación aproximada del 15% anual
-    depreciation = 1 - (0.15 * age)
-    return max(0.2, min(1.0, depreciation))  # Entre 20% y 100%
+@app.errorhandler(Exception)
+def unexpected_error(error):
+    # El detalle queda en el registro del servidor, no en la respuesta.
+    app.logger.exception('Error inesperado')
+    return jsonify({'error': 'Error interno del servidor'}), 500
 
 
 def categorize_mileage(kms):
-    """Categorizar el kilometraje"""
     if kms < 30000:
-        return "Bajo - Excelente estado"
-    elif kms < 80000:
-        return "Medio - Buen estado"
-    elif kms < 150000:
-        return "Alto - Estado aceptable"
-    else:
-        return "Muy alto - Mayor desgaste"
-
-
-# Crear directorios necesarios (se ejecuta al importar el módulo)
-os.makedirs('data', exist_ok=True)
-os.makedirs('models', exist_ok=True)
-
-# Verificar estado del modelo al iniciar
-if predictor.is_trained():
-    print("✓ Modelo cargado desde archivos .pkl existentes")
-else:
-    # Entrenar el modelo automáticamente si existe un archivo de datos
-    data_file = 'data/car_prediction_data.csv'
-    if os.path.exists(data_file):
-        print("No se encontró modelo guardado. Entrenando con datos existentes...")
-        try:
-            metrics = predictor.train_model(data_file)
-            print(
-                f"Modelo entrenado exitosamente. R² Score: {metrics['r2_score']:.4f}")
-        except Exception as e:
-            print(
-                f"Advertencia: No se pudo entrenar el modelo automáticamente: {e}")
-    else:
-        print(f"Advertencia: No se encontró el archivo {data_file}")
-        print("El modelo se entrenará cuando se proporcionen datos.")
+        return 'Bajo'
+    if kms < 80000:
+        return 'Medio'
+    if kms < 150000:
+        return 'Alto'
+    return 'Muy alto'
 
 
 if __name__ == '__main__':
-    print("\n🚀 Servidor backend iniciado en http://localhost:5000")
-    print("📊 Endpoints disponibles:")
-    print("  - GET  /api/health       - Verificar estado del servidor")
-    print("  - POST /api/predict      - Predecir precio de vehículo")
-    print("  - POST /api/train        - Entrenar modelo con nuevos datos")
-    print("  - GET  /api/model-info   - Información del modelo")
-
-    # En producción usar debug=False
-    is_debug = os.environ.get('FLASK_ENV', 'development') == 'development'
-    app.run(debug=is_debug, host='0.0.0.0', port=5000)
+    app.run(host='127.0.0.1', port=int(os.environ.get('PORT', 5000)),
+            debug=os.environ.get('FLASK_DEBUG') == '1')
