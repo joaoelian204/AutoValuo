@@ -107,6 +107,8 @@ def predict():
         'warnings': result['warnings'],
         'projection': [{'year': p['year'], 'price': round(p['price'], 3)}
                        for p in result['projection']],
+        'factors': [{'key': f['key'], 'amount': round(f['amount'], 3)}
+                    for f in result['factors']],
         'details': {
             'vehicleAge': current_year - car['Year'],
             'depreciationFactor': round(result['kept'], 4),

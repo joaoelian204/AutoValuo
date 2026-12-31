@@ -56,6 +56,14 @@ def test_expensive_cars_are_not_capped(client):
     assert all(b > a * 1.5 for a, b in zip(prices, prices[1:]))
 
 
+@pytest.mark.parametrize('changes', [{}, {'Owner': 2}, {'Year': date.today().year, 'Kms_Driven': 0}])
+def test_factors_explain_the_whole_price(client, changes):
+    result = estimate(client, **changes)
+    total = sum(factor['amount'] for factor in result['factors'])
+    assert total == pytest.approx(result['estimatedPrice'] - CAR['Present_Price'], abs=0.005)
+    assert [factor['key'] for factor in result['factors']] == ['type', 'age', 'kms', 'owners']
+
+
 def test_warns_outside_known_data(client):
     assert estimate(client)['warnings'] == []
     assert estimate(client, Year=1990)['warnings']

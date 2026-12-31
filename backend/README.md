@@ -29,6 +29,7 @@ Devuelve:
 
 - `estimatedPrice` y `priceRange`: precio estimado y rango.
 - `projection`: valor de hoy y de los cinco años siguientes, con 12.000 km más cada año.
+- `factors`: cuánto baja el precio por tipo de auto y venta (`type`), edad, kilómetros y dueños.
 - `details`: edad, parte del precio de nuevo que conserva y nivel de kilometraje.
 - `confidence` (R² × 100) y `typicalError` (error típico en %): calidad general del modelo, no de este auto.
 - `warnings`: avisos cuando el auto se sale de lo que hay en los datos.

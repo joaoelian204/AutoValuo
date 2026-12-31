@@ -152,8 +152,25 @@ class CarPricePredictor:
             'max': high * price,
             'kept': kept,
             'projection': projection,
+            'factors': self._factors(car, kept, current_year),
             'warnings': self._warnings(car, current_year),
         }
+
+    def _factors(self, car, kept, current_year):
+        """Reparte la bajada de precio entre los datos del auto.
+
+        Parte del mismo auto recién estrenado y le suma edad, kilómetros y dueños, uno a uno.
+        Las cantidades suman exactamente la diferencia entre el precio de nuevo y el estimado.
+        """
+        step = {**car, 'Year': current_year, 'Kms_Driven': 0, 'Owner': 0}
+        factors, previous = [], 1.0
+        for key, field in (('type', None), ('age', 'Year'), ('kms', 'Kms_Driven'), ('owners', 'Owner')):
+            if field:
+                step[field] = car[field]
+            current = kept if key == 'owners' else self._estimate(step, current_year)
+            factors.append({'key': key, 'amount': (current - previous) * car['Present_Price']})
+            previous = current
+        return factors
 
     def _warnings(self, car, current_year):
         """Avisa cuando el auto se sale de lo que hay en los datos."""
