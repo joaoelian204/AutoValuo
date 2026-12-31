@@ -1,6 +1,7 @@
 <!-- Valor estimado del auto en los próximos cinco años. -->
 <script setup lang="ts">
 import { formatPrice } from "../lib/car";
+import { vEnter } from "../lib/motion";
 
 const props = defineProps<{ projection: { year: number; price: number }[] }>();
 const share = (price: number) => `${(price / props.projection[0]!.price) * 100}%`;
@@ -12,8 +13,8 @@ const share = (price: number) => `${(price / props.projection[0]!.price) * 100}%
       <h2 id="future-title">Si te lo quedas</h2>
       <p>Así bajaría su valor si recorres unos 12.000 km cada año.</p>
     </div>
-    <ol>
-      <li v-for="(point, i) in projection" :key="point.year">
+    <ol v-enter>
+      <li v-for="(point, i) in projection" :key="point.year" :style="{ '--i': i }">
         <b>{{ formatPrice(point.price) }}</b>
         <div class="track" aria-hidden="true">
           <i :class="{ now: i === 0 }" :style="{ '--share': share(point.price) }"></i>
@@ -57,7 +58,11 @@ i {
   height: var(--share);
   background: var(--azul);
   border-radius: 4px 4px 0 0;
-  transition: height 0.5s ease-out;
+  transform-origin: bottom;
+  transition: height 0.5s ease-out, transform 0.7s calc(var(--i) * 90ms) cubic-bezier(0.2, 1.25, 0.4, 1);
+}
+[data-enter="out"] i {
+  transform: scaleY(0);
 }
 i.now {
   background: var(--rojo);
@@ -98,6 +103,10 @@ i.now {
     width: var(--share);
     height: 100%;
     border-radius: 0 4px 4px 0;
+    transform-origin: left;
+  }
+  [data-enter="out"] i {
+    transform: scaleX(0);
   }
 }
 </style>

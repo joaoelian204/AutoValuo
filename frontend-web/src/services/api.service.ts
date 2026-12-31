@@ -17,6 +17,7 @@ export interface ValuationResult {
   typicalError?: number;
   warnings?: string[];
   projection?: { year: number; price: number }[];
+  factors?: { key: string; amount: number }[];
   details: {
     vehicleAge: number;
     depreciationFactor: number;

@@ -1,20 +1,35 @@
 <!-- El auto de frente, con el precio pintado en el parabrisas y el año en la placa. -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import { prefersReducedMotion } from "../lib/motion";
 
 const props = defineProps<{ price: string; year: string; loading: boolean; outdated: boolean }>();
 const letters = computed(() => [...props.price]);
 const size = computed(() => (letters.value.length > 7 ? 84 : 98));
+const body = ref<SVGGElement>();
+
+// Al pintar el precio, el auto rebota sobre la suspensión.
+watch(
+  () => props.loading,
+  (loading) => {
+    if (loading || !props.price || prefersReducedMotion()) return;
+    body.value?.animate(
+      { transform: ["none", "translateY(9px)", "translateY(-6px)", "translateY(2px)", "none"] },
+      { duration: 650, easing: "ease-out" },
+    );
+  },
+);
 </script>
 
 <template>
-  <svg viewBox="0 0 760 500" :class="{ loading, outdated }" aria-hidden="true">
+  <svg viewBox="0 0 760 500" :class="{ loading, outdated, priced: !!price }" aria-hidden="true">
     <ellipse cx="380" cy="478" rx="330" ry="20" fill="#20292b" opacity=".55" />
     <!-- Ruedas -->
     <g fill="#171d1f">
       <rect x="92" y="372" width="86" height="112" rx="20" />
       <rect x="582" y="372" width="86" height="112" rx="20" />
     </g>
+    <g ref="body">
     <!-- Espejos -->
     <g fill="#a92313">
       <path d="M112 214 58 206c-16-2-22 6-22 18v16c0 12 8 16 20 16h50z" />
@@ -59,10 +74,14 @@ const size = computed(() => (letters.value.length > 7 ? 84 : 98));
       <circle cx="146" cy="354" r="18" /><circle cx="614" cy="354" r="18" />
     </g>
     <path d="M96 418h118M546 418h118" stroke="#8c1f10" stroke-width="12" stroke-linecap="round" />
+    <g class="beams" fill="#ffe9a8">
+      <circle cx="146" cy="354" r="46" /><circle cx="614" cy="354" r="46" />
+    </g>
     <!-- Placa -->
     <g>
       <rect x="292" y="394" width="176" height="62" rx="7" fill="#fbfcfa" stroke="#17242a" stroke-width="4" />
       <text x="380" y="443" text-anchor="middle" class="plate">{{ year || "AÑO" }}</text>
+    </g>
     </g>
   </svg>
 </template>
@@ -95,6 +114,25 @@ svg {
   font: 700 50px var(--rotulo);
   letter-spacing: 0.08em;
   fill: #17242a;
+}
+.beams {
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.priced:not(.loading) .beams {
+  opacity: 0.35;
+  animation: flash 0.9s;
+}
+@keyframes flash {
+  0%,
+  35%,
+  70% {
+    opacity: 0;
+  }
+  15%,
+  50% {
+    opacity: 0.7;
+  }
 }
 .wiper {
   transition: transform 0.5s ease-out;

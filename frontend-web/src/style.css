@@ -6,6 +6,7 @@
   --rojo: #c8301c;
   --amarillo: #f6b81a;
   --azul: #1c5f7a;
+  --dato: #0f6f9c;
   --tinta: #17242a;
   --borde: #75888f;
 
@@ -50,6 +51,15 @@ a {
 :focus-visible {
   outline: 3px solid var(--azul);
   outline-offset: 3px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 footer :focus-visible {
