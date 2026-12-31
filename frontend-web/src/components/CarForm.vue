@@ -11,7 +11,9 @@ import {
   type CarErrors,
   type CarForm,
 } from "../lib/car";
+import type { Body } from "../lib/bodies";
 import {
+  bodyOf,
   brandGroups,
   loadCatalog,
   modelsOf,
@@ -24,6 +26,8 @@ import {
 import CountryFlag from "./CountryFlag.vue";
 
 const car = defineModel<CarForm>({ required: true });
+/** Tipo del auto elegido, para dibujarlo. */
+const body = defineModel<Body | null>("body");
 const props = defineProps<{ countries: CountryInfo[]; loading: boolean; slow: boolean; error: string }>();
 const emit = defineEmits<{ submit: [] }>();
 
@@ -39,6 +43,10 @@ const rows = computed(() => catalog.value?.[car.value.brand]?.[car.value.model] 
 const years = computed(() => (country.value ? yearsOf(rows.value, country.value) : []));
 const versions = computed(() =>
   country.value && car.value.year ? versionsOf(rows.value, Number(car.value.year), country.value) : [],
+);
+watch(
+  [rows, () => car.value.year, () => car.value.version],
+  () => (body.value = bodyOf(rows.value, Number(car.value.year), car.value.version)),
 );
 /** Si no se sabe la versión, estos datos ayudan a acercarse. */
 const extras = computed(() =>

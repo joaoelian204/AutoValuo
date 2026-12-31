@@ -16,7 +16,7 @@ import BrandIcon from "./BrandIcon.vue";
       <a :href="LINKS.linkedin" target="_blank" rel="noopener"><BrandIcon name="linkedin" />LinkedIn</a>
       <a class="code" :href="LINKS.repo" target="_blank" rel="noopener"><BrandIcon name="github" />Ver código</a>
     </nav>
-    <p class="rights">© {{ currentYear }} Joao Moreira. Todos los derechos reservados.</p>
+    <p class="rights">© {{ currentYear }} Joao Moreira. Todos los derechos reservados. Las marcas y emblemas pertenecen a sus dueños.</p>
   </footer>
 </template>
 

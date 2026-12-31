@@ -1,3 +1,5 @@
+import { BODIES, type Body } from "./bodies";
+
 // Países, marcas y modelos. Son archivos del propio sitio: las listas se llenan
 // al momento, aunque el servidor que calcula el precio esté dormido.
 
@@ -27,6 +29,7 @@ type Row = [
   fuel: string | null,
   gearbox: string | null,
   awd: 0 | 1,
+  body: Body | null,
 ];
 export type Catalog = Record<string, Record<string, Row[]>>;
 
@@ -112,4 +115,14 @@ export function versionsOf(rows: Row[], year: number, country: CountryInfo) {
 export function optionsOf(rows: Row[], year: number, column: 4 | 5): string[] {
   const here = rows.filter((row) => row[1] <= year && year <= row[2]);
   return [...new Set((here.length ? here : rows).map((row) => row[column]).filter((v): v is string => !!v))].sort();
+}
+
+/** Tipo de auto: el de la versión elegida o el más habitual del modelo ese año. */
+export function bodyOf(rows: Row[], year: number, version: string): Body | null {
+  const here = rows.filter((row) => !year || (row[1] <= year && year <= row[2]));
+  const chosen = here.find((row) => version && row[0] === version)?.[7];
+  if (chosen) return chosen;
+  const found = (here.length ? here : rows).map((row) => row[7]).filter((body): body is Body => BODIES.includes(body!));
+  const count = (body: Body) => found.filter((other) => other === body).length;
+  return [...new Set(found)].sort((a, b) => count(b) - count(a))[0] ?? null;
 }

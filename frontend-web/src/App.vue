@@ -10,6 +10,7 @@ import ResultPanel from "./components/ResultPanel.vue";
 import SiteFooter from "./components/SiteFooter.vue";
 import SiteHeader from "./components/SiteHeader.vue";
 import { emptyCar, formatPrice, toSubmit, type CarForm as Car } from "./lib/car";
+import type { Body } from "./lib/bodies";
 import { likelyCountry, loadCountries, type CountryInfo } from "./lib/catalog";
 import { prefersReducedMotion } from "./lib/motion";
 import { predictPrice, wakeServer, type ValuationResult } from "./services/api.service";
@@ -17,6 +18,7 @@ import { predictPrice, wakeServer, type ValuationResult } from "./services/api.s
 const countries = ref<CountryInfo[]>([]);
 const car = ref(emptyCar(likelyCountry()));
 const result = ref<ValuationResult | null>(null);
+const body = ref<Body | null>(null);
 /** Datos con los que se calculó el precio que se está viendo. */
 const valued = ref<Car>(emptyCar(""));
 const loading = ref(false);
@@ -34,8 +36,12 @@ const find = (code: string) => countries.value.find((country) => country.code ==
 /** País del formulario y país del precio que se está viendo: pueden ser distintos. */
 const country = computed(() => find(car.value.country));
 const valuedCountry = computed(() => find(valued.value.country));
+/** Un precio solo se deja pintado en el auto para el que se calculó. */
+const sameCar = computed(() =>
+  (["country", "brand", "model"] as const).every((field) => car.value[field] === valued.value[field]),
+);
 const price = computed(() =>
-  result.value && valuedCountry.value ? formatPrice(result.value.estimatedPrice, valuedCountry.value) : "",
+  result.value && valuedCountry.value && sameCar.value ? formatPrice(result.value.estimatedPrice, valuedCountry.value) : "",
 );
 
 onMounted(async () => {
@@ -100,13 +106,13 @@ async function calculate() {
         <p>Elige país, marca y modelo. Un modelo predictivo estima el precio.</p>
       </div>
       <div ref="scene" class="scene">
-        <CarScene :price="price" :year="car.year" :loading="loading" :outdated="outdated" />
+        <CarScene :price="price" :year="car.year" :brand="car.brand" :body="body" :loading="loading" :outdated="outdated" />
       </div>
       <div class="ground" aria-live="polite">
         <ResultPanel v-if="result && valuedCountry" :result="result" :car="valued" :country="valuedCountry" :outdated="outdated" />
       </div>
       <div class="form">
-        <CarForm v-model="car" :countries="countries" :loading="loading" :slow="slow" :error="error" @submit="calculate" />
+        <CarForm v-model="car" v-model:body="body" :countries="countries" :loading="loading" :slow="slow" :error="error" @submit="calculate" />
       </div>
     </div>
 
