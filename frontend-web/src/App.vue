@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref } from "vue";
 import CarForm from "./components/CarForm.vue";
 import CarScene from "./components/CarScene.vue";
+import CountryData from "./components/CountryData.vue";
 import FutureValue from "./components/FutureValue.vue";
 import HowItWorks from "./components/HowItWorks.vue";
 import PennantString from "./components/PennantString.vue";
@@ -33,8 +34,7 @@ const outdated = computed(
     JSON.stringify(car.value) !== JSON.stringify(valued.value),
 );
 const find = (code: string) => countries.value.find((country) => country.code === code);
-/** País del formulario y país del precio que se está viendo: pueden ser distintos. */
-const country = computed(() => find(car.value.country));
+/** País del precio que se está viendo: puede no ser el del formulario. */
 const valuedCountry = computed(() => find(valued.value.country));
 /** Un precio solo se deja pintado en el auto para el que se calculó. */
 const sameCar = computed(() =>
@@ -103,7 +103,7 @@ async function calculate() {
             >{{ word }}</span
           >
         </h1>
-        <p>Elige país, marca y modelo. Un modelo predictivo estima el precio.</p>
+        <p>Elige país, marca y modelo. Un <a href="#modelo">modelo predictivo</a> estima el precio.</p>
       </div>
       <div ref="scene" class="scene">
         <CarScene :price="price" :year="car.year" :brand="car.brand" :body="body" :loading="loading" :outdated="outdated" />
@@ -123,7 +123,10 @@ async function calculate() {
       <FutureValue :projection="result.projection" :country="valuedCountry" />
     </div>
     <div id="modelo" class="band paper">
-      <HowItWorks v-if="country" :country="country" :brand="car.brand" />
+      <HowItWorks v-if="countries.length" :countries="countries" />
+    </div>
+    <div id="paises" class="band sky">
+      <CountryData v-if="countries.length" :countries="countries" :selected="car.country" :brand="car.brand" />
     </div>
   </main>
 

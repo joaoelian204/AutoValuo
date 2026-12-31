@@ -21,7 +21,8 @@ onMounted(async () => {
 <template>
   <header>
     <SiteLogo class="logo" />
-    <a class="how" href="#modelo">Cómo funciona el modelo</a>
+    <a class="how" href="#modelo">Cómo funciona</a>
+    <a class="how" href="#paises">Por país</a>
     <a class="star" :href="LINKS.repo" target="_blank" rel="noopener">
       <BrandIcon name="star" /><span><i>Dar </i>estrella</span>
       <b v-if="stars" :aria-label="`${stars} estrellas`">{{ stars }}</b>
