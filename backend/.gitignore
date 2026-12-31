@@ -44,6 +44,3 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
-
-# Datos propios subidos con /api/train
-data/custom_training_data.csv

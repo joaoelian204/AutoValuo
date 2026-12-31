@@ -5,11 +5,6 @@ services:
     container_name: autovaluo-backend
     ports:
       - "5000:5000"
-    volumes:
-      - ./backend/data:/app/data
-    environment:
-      # Sin este valor, /api/train queda desactivado
-      - TRAIN_TOKEN=${TRAIN_TOKEN:-}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:5000/api/health')"]

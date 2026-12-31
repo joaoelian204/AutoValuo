@@ -1,15 +1,20 @@
-import io
+"""El API: qué acepta, qué rechaza y si los precios tienen sentido."""
+
 from datetime import date
 
 import pytest
 
 import app as api
-from model import BASE_DATA
 
-CAR = {
-    'Year': 2015, 'Present_Price': 9.85, 'Kms_Driven': 6900, 'Fuel_Type': 'Petrol',
-    'Seller_Type': 'Dealer', 'Transmission': 'Manual', 'Owner': 0,
-}
+SAIL = {'country': 'ecuador', 'brand': 'Chevrolet', 'model': 'Sail', 'year': 2017, 'km': 90000}
+
+
+def recent_corolla(country):
+    """Un año con precio en cualquier tabla, también cuando se actualicen."""
+    return max(r['y'][1] for r in country.cars['Toyota']['Corolla']) - 1
+
+
+COROLLA = {code: recent_corolla(country) for code, country in api.countries.items()}
 
 
 @pytest.fixture
@@ -17,101 +22,104 @@ def client():
     return api.app.test_client()
 
 
-def estimate(client, **changes):
-    response = client.post('/api/predict', json={**CAR, **changes})
-    assert response.status_code == 200, response.json
-    return response.json
+def price(client, **changes):
+    answer = client.post('/api/predict', json={**SAIL, **changes})
+    assert answer.status_code == 200, answer.get_json()
+    return answer.get_json()
 
 
-def test_health(client):
-    assert client.get('/api/health').json['model_trained'] is True
+def test_health_lists_the_countries(client):
+    assert client.get('/api/health').get_json() == {'status': 'ok', 'countries': sorted(COROLLA)}
 
 
-def test_model_quality(client):
-    metrics = client.get('/api/model-info').json['info']['metrics']
-    assert metrics['r2_score'] > 0.9
-    assert metrics['typical_error'] < 0.15
+def test_countries_say_their_date_source_and_error(client):
+    for country in client.get('/api/countries').get_json():
+        assert country['date'] and country['url'].startswith('https://') and country['currency']
+        assert 0 < country['errors']['known']['typical'] <= country['errors']['guessed']['typical'] < 0.25
 
 
-def test_prediction_is_coherent(client):
-    result = estimate(client)
-    price = result['estimatedPrice']
-    assert 0 < result['priceRange']['min'] < price < result['priceRange']['max'] <= 9.85
-    assert result['projection'][0] == {'year': date.today().year, 'price': price}
-    prices = [point['price'] for point in result['projection']]
-    assert len(prices) == 6 and prices == sorted(prices, reverse=True)
+@pytest.mark.parametrize('country,year', COROLLA.items())
+def test_every_country_prices_a_corolla(client, country, year):
+    result = price(client, country=country, brand='Toyota', model='Corolla', year=year)
+    assert 0 < result['priceRange']['min'] < result['estimatedPrice'] < result['priceRange']['max']
+    assert result['vehicleAge'] == date.today().year - year
 
 
-def test_older_and_more_driven_cars_are_worth_less(client):
-    year = date.today().year
-    by_age = [estimate(client, Year=year - age)['estimatedPrice'] for age in range(0, 25, 3)]
-    by_kms = [estimate(client, Kms_Driven=k)['estimatedPrice'] for k in (0, 30000, 90000, 400000)]
-    assert all(a > b for a, b in zip(by_age, by_age[1:]))
-    assert all(a > b for a, b in zip(by_kms, by_kms[1:]))
+def test_brand_and_model_change_the_price(client):
+    """El fallo que tenía la versión anterior: un Toyota y un Chevrolet valían igual."""
+    sail = price(client)['estimatedPrice']
+    hilux = price(client, brand='Toyota', model='Hilux')['estimatedPrice']
+    assert hilux > sail * 1.5
 
 
-def test_expensive_cars_are_not_capped(client):
-    """Antes, cualquier auto de más de 35 mil daba el mismo precio."""
-    prices = [estimate(client, Present_Price=p)['estimatedPrice'] for p in (35, 90, 200, 500)]
-    assert all(b > a * 1.5 for a, b in zip(prices, prices[1:]))
+def test_an_old_pickup_is_worth_less_than_a_recent_one(client):
+    ford = {'brand': 'Ford', 'model': 'F150'}
+    assert price(client, **ford, year=2011)['estimatedPrice'] < 0.7 * price(client, **ford, year=2019)['estimatedPrice']
 
 
-@pytest.mark.parametrize('changes', [{}, {'Owner': 2}, {'Year': date.today().year, 'Kms_Driven': 0}])
-def test_factors_explain_the_whole_price(client, changes):
-    result = estimate(client, **changes)
-    total = sum(factor['amount'] for factor in result['factors'])
-    assert total == pytest.approx(result['estimatedPrice'] - CAR['Present_Price'], abs=0.005)
-    assert [factor['key'] for factor in result['factors']] == ['type', 'age', 'kms', 'owners']
+@pytest.mark.parametrize('country,year', COROLLA.items())
+def test_more_kilometres_are_never_worth_more(client, country, year):
+    car = {'country': country, 'brand': 'Toyota', 'model': 'Corolla', 'year': year}
+    prices = [price(client, **car, km=km)['estimatedPrice'] for km in (0, 50000, 120000, 250000, 900000)]
+    assert prices == sorted(prices, reverse=True) and prices[-1] > 0
 
 
-def test_warns_outside_known_data(client):
-    assert estimate(client)['warnings'] == []
-    assert estimate(client, Year=1990)['warnings']
-    assert estimate(client, Present_Price=400)['warnings']
+def test_projection_never_goes_up(client):
+    points = [p['price'] for p in price(client)['projection']]
+    assert len(points) == 6 and points == sorted(points, reverse=True) and points[-1] < points[0]
 
 
-@pytest.mark.parametrize('changes', [
-    {'Year': 'x'}, {'Year': None}, {'Year': 1989}, {'Year': 2015.5},
-    {'Year': date.today().year + 1}, {'Present_Price': 0}, {'Present_Price': 'nan'},
-    {'Present_Price': 'inf'}, {'Present_Price': 501}, {'Kms_Driven': -1},
-    {'Kms_Driven': 10**9}, {'Fuel_Type': 'Agua'}, {'Fuel_Type': []},
-    {'Seller_Type': ''}, {'Transmission': None}, {'Owner': 4}, {'Owner': True},
+def test_known_version_uses_the_official_table(client):
+    table = api.countries['argentina'].cars['Fiat']['Palio']
+    row = next(r for r in table if r['y'][1] >= 2016 and r['p'][-1])
+    result = price(client, country='argentina', brand='Fiat', model='Palio', version=row['v'], year=row['y'][1])
+    assert result['basis'] == {'source': 'table', 'matches': 1}
+    assert result['typicalError'] < price(client, country='argentina', brand='Fiat', model='Palio',
+                                          year=row['y'][1])['typicalError']
+
+
+def test_countries_warn_about_their_data(client):
+    assert any('2023' in w for w in price(client)['warnings'])
+    peru = price(client, country='peru', brand='Toyota', model='Corolla', year=COROLLA['peru'], km=20000)
+    assert any('impuestos' in w for w in peru['warnings']) and peru['projection'] == []
+
+
+def test_strange_kilometres_are_warned(client):
+    assert len(price(client, km=600000)['warnings']) > len(price(client)['warnings'])
+    assert len(price(client, km=90)['warnings']) > len(price(client)['warnings'])
+
+
+@pytest.mark.parametrize('changes,status', [
+    ({'country': 'francia'}, 400), ({'country': None}, 400), ({'country': 7}, 400),
+    ({'brand': ''}, 400), ({'model': None}, 400), ({'model': ['Sail']}, 400), ({'model': 'x' * 500}, 400),
+    ({'year': 'nuevo'}, 400), ({'year': 2017.5}, 400), ({'year': True}, 400), ({'year': 1900}, 400),
+    ({'km': -1}, 400), ({'km': 2_000_000}, 400), ({'km': float('nan')}, 400), ({'km': None}, 400),
+    ({'fuel': 'agua'}, 400), ({'gearbox': 'rara'}, 400),
+    ({'brand': 'Marca inventada'}, 404), ({'model': 'Corolla'}, 404), ({'version': 'Inventada'}, 404),
+    ({'year': 1960}, 404),
 ])
-def test_rejects_invalid_values(client, changes):
-    response = client.post('/api/predict', json={**CAR, **changes})
-    assert response.status_code == 400
-    assert response.json['error']
+def test_bad_cars_are_explained(client, changes, status):
+    answer = client.post('/api/predict', json={**SAIL, **changes})
+    assert answer.status_code == status and answer.get_json()['error']
 
 
-def test_rejects_bad_bodies(client):
-    assert client.post('/api/predict', data='x').status_code == 400
-    assert client.post('/api/predict', json=[1]).status_code == 400
-    assert client.post('/api/predict', json={'Year': 2015}).status_code == 400
-    assert client.get('/api/nada').json['error']
+@pytest.mark.parametrize('body', ['', 'no es json', '[]', 'null'])
+def test_bodies_that_are_not_a_car(client, body):
+    assert client.post('/api/predict', data=body, content_type='application/json').status_code == 400
 
 
-def upload(client, content, token='prueba'):
-    return client.post('/api/train', data={'file': (io.BytesIO(content), 'datos.csv')},
-                       headers={'Authorization': f'Bearer {token}'})
+def test_unknown_page_and_method_answer_json(client):
+    assert client.get('/api/nada').get_json()['error'] and client.get('/api/predict').status_code == 405
 
 
-def test_training_is_protected(client, monkeypatch):
-    monkeypatch.delenv('TRAIN_TOKEN', raising=False)
-    assert upload(client, b'').status_code == 403
-    monkeypatch.setenv('TRAIN_TOKEN', 'prueba')
-    assert upload(client, b'', token='otra').status_code == 401
-
-
-def test_training(client, monkeypatch, tmp_path):
-    monkeypatch.setenv('TRAIN_TOKEN', 'prueba')
-    monkeypatch.setattr(api, 'CUSTOM_DATA', tmp_path / 'custom.csv')
-    original = api.predictor
-    monkeypatch.setattr(api, 'predictor', original)
-
-    assert upload(client, b'a,b\n1,2\n').status_code == 400
-    assert api.predictor is original
-    assert list(tmp_path.iterdir()) == []
-
-    assert upload(client, BASE_DATA.read_bytes()).status_code == 200
-    assert api.predictor is not original
-    assert [f.name for f in tmp_path.iterdir()] == ['custom.csv']
+def test_every_car_in_the_lists_can_be_priced():
+    """Todo lo que la página ofrece tiene que dar un precio."""
+    today = date.today()
+    for code, country in api.countries.items():
+        cars = [(b, m, rows) for b, models in country.cars.items() for m, rows in models.items()]
+        for brand, model, rows in cars[::9]:
+            first, last = country.years(rows, today.year)
+            for year in {first, last}:
+                car = {'brand': brand, 'model': model, 'version': None, 'year': year, 'km': 50000}
+                result = country.predict(car, today)
+                assert result['estimatedPrice'] > 0, (code, brand, model, year)

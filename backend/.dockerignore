@@ -28,3 +28,11 @@ build/
 *.egg
 .env
 .env.local
+
+# Solo hacen falta para entrenar
+pipeline/
+tests/
+data/listings/
+data/car_prediction_data.csv
+requirements-dev.txt
+requirements-pipeline.txt
