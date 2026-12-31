@@ -1,6 +1,6 @@
 # AutoValúo
 
-Calcula cuánto vale un auto usado en Argentina, Brasil, Chile, Ecuador y Perú. Se elige país, marca, modelo, año y kilómetros, y el precio aparece pintado en el parabrisas, con un rango, una explicación de cómo se llegó a él y una estimación de los próximos cinco años.
+Calcula cuánto vale un auto usado en Argentina, Brasil, Chile, Ecuador y Perú. Se elige país, marca, modelo, año y kilómetros, y el precio aparece pintado en el parabrisas, con un rango, una explicación de cómo se llegó a él y una estimación de los próximos cinco años. El dibujo cambia con el tipo de auto (sedán, hatchback, SUV, camioneta, van, coupé o descapotable) y lleva el emblema de su marca.
 
 <p align="center">
   <img src="docs/demo.gif" alt="Se llenan los datos de un auto y el precio aparece en el parabrisas" width="100%" />
@@ -76,6 +76,8 @@ Se comprueba con autos que el modelo no ha visto. Es el error de la mitad de los
 
 En Brasil, Chile y Perú no hay anuncios de uso libre suficientes, así que la página muestra el margen medido en Argentina.
 
+También se comparó con 26 precios publicados en internet (diciembre de 2026, salvo los de Ecuador, que no muestran fecha): 24 cayeron dentro del rango que enseña la página. Es una muestra pequeña, buena como control y no como medida exacta.
+
 ### Límites
 
 - Es una orientación, no un avalúo oficial: no conoce choques, mantenimiento ni extras.
@@ -126,6 +128,10 @@ Las rutas del API están en [backend/README.md](backend/README.md).
 ## Publicación
 
 Al subir cambios a `main`, Vercel publica la página. El API está en Render y se configura con `render.yaml`. La dirección del API se define en `frontend-web/.env.production`.
+
+## Emblemas
+
+Los emblemas vienen de [Simple Icons](https://simpleicons.org/) (CC0) y solo identifican el auto elegido. Las marcas pertenecen a sus dueños, sin relación con este proyecto. Las que no están en esa colección aparecen con su nombre.
 
 ## Licencia
 
