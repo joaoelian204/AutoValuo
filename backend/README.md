@@ -1,52 +1,43 @@
 # API de AutoValúo
 
-Los precios se envían y se reciben **en miles**: `9.85` son 9.850.
+Los precios van en la moneda del país.
 
 ## `GET /api/health`
 
-Dice si el servidor está listo.
+Dice si el servidor está listo y qué países tiene.
+
+## `GET /api/countries`
+
+Fuente, fecha, cantidad de datos y error medido de cada país.
 
 ## `POST /api/predict`
 
 ```bash
 curl -X POST http://localhost:5000/api/predict \
   -H "Content-Type: application/json" \
-  -d '{"Year": 2015, "Present_Price": 9.85, "Kms_Driven": 6900, "Fuel_Type": "Petrol",
-       "Seller_Type": "Dealer", "Transmission": "Manual", "Owner": 0}'
+  -d '{"country": "ecuador", "brand": "Chevrolet", "model": "Sail", "year": 2017, "km": 90000}'
 ```
 
 | Campo | Valores |
 | --- | --- |
-| `Year` | de 1990 al año actual |
-| `Present_Price` | precio de nuevo, mayor que 0 y hasta 500 |
-| `Kms_Driven` | de 0 a 1.000.000 |
-| `Fuel_Type` | `Petrol`, `Diesel`, `CNG` |
-| `Seller_Type` | `Dealer`, `Individual` |
-| `Transmission` | `Manual`, `Automatic` |
-| `Owner` | dueños anteriores, de 0 a 3 (3 significa tres o más) |
+| `country` | `argentina`, `brazil`, `chile`, `ecuador`, `peru` |
+| `brand`, `model`, `year` | los de `frontend-web/public/data/<país>.json` |
+| `km` | de 0 a 1.000.000 |
+| `version` | opcional; mejora el resultado |
+| `gearbox` | opcional: `manual`, `automatica` |
+| `fuel` | opcional: `gasolina`, `diesel`, `hibrido`, `electrico` |
 
 Devuelve:
 
-- `estimatedPrice` y `priceRange`: precio estimado y rango.
-- `projection`: valor de hoy y de los cinco años siguientes, con 12.000 km más cada año.
-- `factors`: cuánto baja el precio por tipo de auto y venta (`type`), edad, kilómetros y dueños.
-- `details`: edad, parte del precio de nuevo que conserva y nivel de kilometraje.
-- `confidence` (R² × 100) y `typicalError` (error típico en %): calidad general del modelo, no de este auto.
-- `warnings`: avisos cuando el auto se sale de lo que hay en los datos.
+- `estimatedPrice`, `priceRange` y `currency`: precio, rango y moneda.
+- `typicalError`: cuánto suele fallar, en %.
+- `basis`: de dónde sale (`table`, `model` o `adverts`) y con cuántos datos.
+- `steps`: precio del año más nuevo y cuánto cambia por los años y por los kilómetros, en %.
+- `projection`: valor de hoy y de los cinco años siguientes, con 12.000 km más cada año. Vacía en Perú.
+- `usualKm`, `vehicleAge`, `dataDate` y `warnings`.
 
-Si algo no es válido responde `400` con `{"error": "..."}`.
+Si algo no es válido responde `400`, y `404` si ese auto no está en los datos, con `{"error": "..."}`.
 
-## `GET /api/model-info`
+## Reentrenar
 
-Datos y resultados del modelo.
-
-## `POST /api/train`
-
-Reentrena con otro CSV que tenga las mismas columnas que `data/car_prediction_data.csv`. Está desactivado salvo que el servidor tenga la variable `TRAIN_TOKEN`:
-
-```bash
-curl -X POST http://localhost:5000/api/train \
-  -H "Authorization: Bearer $TRAIN_TOKEN" -F "file=@datos.csv"
-```
-
-Si el archivo no sirve, el modelo actual sigue funcionando.
+No hay una ruta para entrenar: lo hace `python -m pipeline.update`. `data/car_prediction_data.csv` son las ventas de la primera versión del proyecto; se conservan, pero ya no se usan.

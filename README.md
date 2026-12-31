@@ -1,6 +1,6 @@
 # AutoValúo
 
-Calcula cuánto vale un auto usado a partir de su año, kilometraje, precio de nuevo y otros datos. El precio aparece pintado en el parabrisas, con un rango, una explicación de qué lo hace bajar y una estimación de los próximos cinco años.
+Calcula cuánto vale un auto usado en Argentina, Brasil, Chile, Ecuador y Perú. Se elige país, marca, modelo, año y kilómetros, y el precio aparece pintado en el parabrisas, con un rango, una explicación de cómo se llegó a él y una estimación de los próximos cinco años.
 
 <p align="center">
   <img src="docs/demo.gif" alt="Se llenan los datos de un auto y el precio aparece en el parabrisas" width="100%" />
@@ -15,7 +15,8 @@ Calcula cuánto vale un auto usado a partir de su año, kilometraje, precio de n
 ## Tecnología
 
 - **Página:** Vue 3, TypeScript y Vite
-- **API:** Python, Flask y scikit-learn
+- **API:** Python y Flask
+- **Entrenamiento:** pandas y scikit-learn, automatizado con GitHub Actions
 
 ## Ejecutarlo
 
@@ -43,29 +44,56 @@ npm run dev:frontend
 
 ## Cómo calcula el precio
 
-El modelo (una regresión Ridge) no predice el precio directamente. Predice **qué parte de su precio de nuevo conserva el auto**, y así sirve igual para uno de 15.000 que para uno de 90.000.
+Cada país tiene su propio modelo, entrenado con sus precios y en su moneda:
 
-Se entrena en un momento al arrancar, con las 299 ventas distintas de `backend/data/car_prediction_data.csv`. Resultados con validación cruzada de 5 partes, donde cada venta se evalúa con un modelo que no la ha visto:
+1. **Marca, modelo, versión y año.** Si la versión está en la tabla del país, se parte de ese precio. Si no se sabe, la estima un modelo de árboles de decisión con refuerzo de gradiente (`HistGradientBoostingRegressor`) junto con las demás versiones de ese auto.
+2. **Kilómetros.** El precio sube o baja según se aparte de lo normal a esa edad.
+3. **Próximos años.** Combina lo que aprendió el modelo con la caída habitual de esa marca en el país.
 
-| Medida | Resultado |
+El modelo se guarda como datos (`backend/data/countries/`), así que el servidor calcula sin instalar pandas ni scikit-learn y arranca antes.
+
+### Datos
+
+| País | Fuente | Fecha | Datos | Se renueva sola |
+| --- | --- | --- | --- | --- |
+| Argentina | [DNRPA](https://www.dnrpa.gov.ar/), tabla de valuación | dic. 2026 | 43.644 precios | sí |
+| Brasil | Tabla FIPE, [recopilada en Kaggle](https://www.kaggle.com/datasets/caiquedourado/fipe-ficha-tecnica-veiculos) (CC BY 4.0) | oct. 2026 | 26.650 precios | sí |
+| Chile | [SII](https://www.sii.cl/), tasación de vehículos | 2026 | 47.774 precios | sí |
+| Perú | [MEF](https://www.gob.pe/mef), valores referenciales | 2026 | 41.943 precios | sí |
+| Ecuador | Anuncios de Patiotuerca y Autocosmos ([J. Stay](https://www.kaggle.com/joshuastay), ODbL, y [C. Alcívar](https://zenodo.org/records/7332611), CC BY 4.0) | feb. 2023 | 14.390 anuncios | no |
+
+El peso de los kilómetros y el error se miden también con 7.708 [anuncios de Argentina](https://www.kaggle.com/datasets/arielras/cars-publications-prices-mercadolibrearg) (MIT, 2024) y 701 [anuncios de Mazda en Chile](https://www.kaggle.com/datasets/pabloarriagadaojeda/mazda-vehicles-posted-on-chileautoscl) (CC0, 2023). Los archivos de `backend/data/listings/` están limpios: no llevan placas ni datos de vendedores. El de Ecuador se comparte con la licencia ODbL de su origen.
+
+### Cuánto falla
+
+Se comprueba con autos que el modelo no ha visto. Es el error de la mitad de los casos (mediana):
+
+| Prueba | Resultado |
 | --- | --- |
-| R² | 0,969 |
-| Error típico (mediana) | 11,4 % del precio |
+| Ecuador, frente a anuncios escondidos | 7,6 % |
+| Argentina, tabla y kilómetros frente a anuncios reales | 15 % |
+| Versiones escondidas de la tabla | Argentina 7 %, Chile 8,5 %, Brasil 10 %, Perú 11 % |
 
-El rango que se muestra es el que dejó dentro a 8 de cada 10 ventas en esas pruebas.
-
-La página muestra las ventas y la línea que aprendió el modelo. Si cambias los datos, vuelve a generar ese gráfico:
-
-```bash
-cd backend && python export_chart.py
-```
+En Brasil, Chile y Perú no hay anuncios de uso libre suficientes, así que la página muestra el margen medido en Argentina.
 
 ### Límites
 
-- Las ventas son de la India y llegan hasta 2018. El resultado orienta, no es un avalúo oficial.
-- No conoce la marca, el modelo ni el estado del auto.
-- Casi todas las ventas de particulares son de motos, así que la diferencia entre particular y concesionario es poco segura.
-- La página avisa cuando el auto se sale de lo que hay en los datos.
+- Es una orientación, no un avalúo oficial: no conoce choques, mantenimiento ni extras.
+- Ecuador no publica una tabla. Se usan anuncios de 2022 y 2023, comparando autos de la misma edad.
+- Las tablas de Chile y Perú son para impuestos. La de Chile se ajusta con los anuncios de Mazda; la de Perú solo cubre los tres últimos años de fabricación.
+- No hay autos anteriores a 1995.
+
+## Actualización automática
+
+El día 6 de cada mes, [un proceso de GitHub Actions](.github/workflows/actualizar-datos.yml) busca tablas nuevas, vuelve a entrenar y pasa las pruebas. Si un país trae pocos datos, precios extraños o un error mayor que antes, conserva los anteriores y GitHub avisa por correo. También se puede lanzar a mano desde la pestaña **Actions**, o en local:
+
+```bash
+cd backend
+pip install -r requirements-dev.txt   # y el programa pdftotext (paquete poppler-utils)
+python -m pipeline.update             # o solo algunos: python -m pipeline.update chile peru
+```
+
+GitHub pausa los procesos programados si el repositorio pasa 60 días sin cambios; se reactivan con un botón en esa misma pestaña.
 
 ## Pruebas
 
@@ -80,16 +108,17 @@ npm run build:frontend
 ```text
 backend/
 ├── app.py          rutas del API y comprobación de datos
-├── model.py        entrenamiento y cálculo del precio
-├── data/           ventas con las que aprende
-├── export_chart.py genera los puntos del gráfico de la página
+├── predictor.py    cálculo del precio
+├── pipeline/       descarga, limpieza y entrenamiento
+├── data/           precios y modelo de cada país
 └── tests/          pruebas
-frontend-web/src/
-├── components/     auto, formulario, resultado y secciones
-├── data/           puntos del gráfico
-├── lib/            opciones, comprobaciones, formato y animaciones
-├── services/       comunicación con el API
-└── config/         dirección del API y enlaces
+frontend-web/
+├── public/data/    marcas, modelos y versiones de cada país
+└── src/
+    ├── components/ auto, formulario, resultado y secciones
+    ├── lib/        países, comprobaciones, formato y animaciones
+    ├── services/   comunicación con el API
+    └── config/     dirección del API y enlaces
 ```
 
 Las rutas del API están en [backend/README.md](backend/README.md).
