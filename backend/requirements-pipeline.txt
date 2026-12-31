@@ -1,0 +1,8 @@
+# Only to update the data and train (python -m pipeline.update).
+# It also needs pdftotext: sudo apt-get install poppler-utils
+numpy==2.*
+pandas==2.3.*
+pyarrow>=21
+python-calamine>=0.5
+requests==2.*
+scikit-learn==1.7.*

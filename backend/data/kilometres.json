@@ -1,0 +1,12 @@
+{
+  "argentina": {
+    "slope": -0.1762,
+    "typical": 0.1522,
+    "low": -0.2541,
+    "high": 0.2933
+  },
+  "ecuador": {
+    "slope": -0.0803
+  },
+  "average": -0.1283
+}
