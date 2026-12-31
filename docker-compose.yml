@@ -1,38 +1,31 @@
 services:
-  # Backend - Flask API
+  # API de valoración (Flask)
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    build: ./backend
     container_name: autovaluo-backend
     ports:
       - "5000:5000"
     volumes:
       - ./backend/data:/app/data
-      - ./backend/models:/app/models
     environment:
-      - FLASK_ENV=production
-      - PYTHONUNBUFFERED=1
+      # Sin este valor, /api/train queda desactivado
+      - TRAIN_TOKEN=${TRAIN_TOKEN:-}
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:5000/api/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 20s
+      start_interval: 1s
 
-  # Frontend - Vue.js con Nginx
+  # Página web (Vue servida con nginx)
   frontend:
-    build:
-      context: ./frontend-web
-      dockerfile: Dockerfile
+    build: ./frontend-web
     container_name: autovaluo-frontend
     ports:
       - "8080:80"
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
-
-networks:
-  default:
-    name: autovaluo-network

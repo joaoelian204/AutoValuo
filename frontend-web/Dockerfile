@@ -1,28 +1,17 @@
-# Frontend - Vue.js con Nginx
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 
 WORKDIR /app
 
-# Copiar package.json primero para aprovechar cache
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
-# Copiar el resto del código
 COPY . .
 
-# Build de producción
+# Vacía: la página llama a /api en este mismo sitio y nginx lo reenvía al backend.
+ENV VITE_API_BASE_URL=""
 RUN npm run build
 
-# Etapa de producción con Nginx
-FROM nginx:alpine
-
-# Copiar configuración de nginx
+FROM nginx:1.30-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-
-# Copiar archivos de build
 COPY --from=build /app/dist /usr/share/nginx/html
-
-# Puerto
 EXPOSE 80
-
-CMD ["nginx", "-g", "daemon off;"]
