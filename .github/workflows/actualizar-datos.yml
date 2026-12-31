@@ -42,7 +42,7 @@ jobs:
       - name: Guardar si hay cambios
         run: |
           cd ..
-          git add backend/data backend/pipeline/model_names.json frontend-web/public/data
+          git add backend/data backend/pipeline/*.json frontend-web/public/data
           git diff --cached --quiet && echo "No hay datos nuevos" && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

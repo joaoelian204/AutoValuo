@@ -5,6 +5,7 @@ import subprocess
 
 import pandas as pd
 
+from .bodies import CHILE, ECUADOR, read_body
 from .common import (COLUMNS, ModelNames, brand_key, clean, finish, one_spelling, read_awd, read_engine, read_fuel,
                      read_gearbox)
 
@@ -32,6 +33,7 @@ def chile(path) -> pd.DataFrame:
         "fuel": fuel.map(lambda f: "diesel" if f == "DIESEL" else "electrico" if f == "ELECTRICO"
                          else "hibrido" if f.startswith("HIBRIDO") else "gasolina"),
         "gearbox": raw["TRANSMISION"].map(clean).map({"MECANICA": "manual", "AUTOMATICA": "automatica"}),
+        "body": raw["TIPO"].map(clean).map(CHILE),
         "awd": raw["TRACCION"].astype(str).str.contains("4x4"),
     })
     out.loc[out.engine.eq(0), "engine"] = None
@@ -73,8 +75,8 @@ def argentina(path, names: ModelNames) -> pd.DataFrame:
             for end, price in prices:
                 label = min(columns, key=lambda c: abs(c[0] - end))[1]
                 if label != "0Km":
-                    rows.append((brand, rest[: body.start()].strip(), int(label), price))
-    out = pd.DataFrame(rows, columns=["brand", "text", "year", "price"])
+                    rows.append((brand, rest[: body.start()].strip(), int(label), price, read_body(body.group())))
+    out = pd.DataFrame(rows, columns=["brand", "text", "year", "price", "body"])
     return finish(describe(out, names), issued)
 
 
@@ -115,6 +117,8 @@ def describe(rows: pd.DataFrame, names: ModelNames) -> pd.DataFrame:
         model=[p[0] for p in parts], version=[p[1] for p in parts],
         engine=unique.text.map(read_engine), fuel=unique.text.map(read_fuel).fillna("gasolina"),
         gearbox=unique.text.map(read_gearbox), awd=unique.text.map(read_awd))
+    if "body" not in rows:
+        unique["body"] = unique.text.map(read_body)
     return rows.merge(unique, on=["brand", "text"], how="left").drop(columns="text")
 
 
@@ -124,7 +128,7 @@ def ecuador(patiotuerca_2023, patiotuerca_2022, autocosmos_2022, names: ModelNam
     a = a[a["Categoría"].eq("USED")]
     first = pd.DataFrame({"brand": a["Marca"], "text": a["Modelo"], "year": a["Año"], "km": a["Kilómetraje"],
                           "price": a["Precio"], "listed": 2023,
-                          "body": a["Subtipo"], "gear": a["Transmisión"], "fuel_text": a["Combustible"]})
+                          "body": a["Subtipo"].map(clean).map(ECUADOR), "gear": a["Transmisión"], "fuel_text": a["Combustible"]})
     b = pd.read_csv(patiotuerca_2022, dtype=str)
     title = b["name"].fillna("").str.split().str.join(" ")
     second = pd.DataFrame({"brand": None, "text": title, "year": b["year"], "price": b["price"],

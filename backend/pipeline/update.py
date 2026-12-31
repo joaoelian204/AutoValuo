@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import parsers, sources
+from . import bodies, parsers, sources
 from .common import ModelNames, brand_key, clean, pretty
 from .training import (LayeredModel, add_features, error_summary, extra_km, hidden_adverts_test,
                        hidden_versions_test, km_slope, typical_km)
@@ -71,12 +71,15 @@ def learn_names(pairs) -> None:
 def read_country(country: str, folder: Path) -> tuple[pd.DataFrame, dict]:
     if country == "ecuador":
         rows = pd.read_csv(LISTINGS / "ecuador.csv.gz")
+        bodies.learn(rows)
+        rows["body"] = bodies.fill(rows)
         return rows, {"date": "2023-02", "url": "https://www.kaggle.com/datasets/joshuastay/ecuador-used-cars-dataset"}
     found = getattr(sources, country)(folder)
     if country == "chile":
         rows = parsers.chile(found["file"])
         rows["price"] *= np.interp(int(found["date"]) - rows.year, list(CHILE_STREET), list(CHILE_STREET.values()))
         learn_names(rows[["brand", "model"]].drop_duplicates().itertuples(index=False))
+        bodies.learn(rows, sure=True)
     elif country == "brazil":
         files = found["file"]
         cars = pd.read_parquet(files["modelos"]).query("tipo_veiculo == 'carro'").merge(
@@ -86,6 +89,9 @@ def read_country(country: str, folder: Path) -> tuple[pd.DataFrame, dict]:
         found["date"] = str(pd.read_parquet(files["precos"], columns=["referencia"]).referencia.max())[:7]
     else:
         rows = getattr(parsers, country)(found["file"], load_names())
+    if country == "argentina":
+        bodies.learn(rows)
+    rows["body"] = bodies.fill(rows, sure=country == "chile")
     return rows, {"date": found["date"], "url": found["url"]}
 
 
@@ -182,7 +188,7 @@ def one_version(name, cars, kind, span) -> dict:
 
     engine = most("engine")
     row = {"v": "Estándar" if name == "ESTANDAR" else pretty(name), "engine": None if engine is None else float(engine),
-           "fuel": most("fuel"), "gearbox": most("gearbox"), "awd": bool(cars.awd.mean() > 0.5)}
+           "fuel": most("fuel"), "gearbox": most("gearbox"), "awd": bool(cars.awd.mean() > 0.5), "body": most("body")}
     if kind == "adverts":
         return {**row, "y": list(span), "n": len(cars)}
     prices = dict(zip(cars.year, cars.price))
@@ -283,7 +289,7 @@ def write_catalog() -> None:
         with gzip.open(path, "rt", encoding="utf-8") as file:
             data = json.load(file)
         code = path.name.split(".")[0]
-        cars = {brand: {model: [[r["v"], *r["y"], r["engine"], r["fuel"], r["gearbox"], int(r["awd"])]
+        cars = {brand: {model: [[r["v"], *r["y"], r["engine"], r["fuel"], r["gearbox"], int(r["awd"]), r.get("body")]
                                 for r in versions] for model, versions in models.items()}
                 for brand, models in data["cars"].items()}
         (CATALOG / f"{code}.json").write_text(

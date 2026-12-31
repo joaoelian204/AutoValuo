@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pipeline import common, parsers, sources, update
+from pipeline import bodies, common, parsers, sources, update
 from pipeline.training import LayeredModel, add_features
 from predictor import DATA, Country, load_countries
 
@@ -34,6 +34,21 @@ def test_model_families(brand, text, expected):
 def test_descriptions(text, engine, fuel, gearbox, awd):
     assert (common.read_engine(text), common.read_fuel(text), common.read_gearbox(text),
             common.read_awd(text)) == (engine, fuel, gearbox, awd)
+
+
+@pytest.mark.parametrize('text,body', [
+    ('SEDAN 4 PUERTAS', 'sedan'), ('SEDAN 5 PUERTAS', 'hatchback'), ('PICK-UP CABINA DOBLE', 'pickup'),
+    ('TODO TERRENO', 'suv'), ('MODEL X SPYDER', 'cabrio'), ('COROLLA XEI', None),
+])
+def test_bodies(text, body):
+    assert bodies.read_body(text) == body
+
+
+def test_well_known_cars_have_the_right_body():
+    known = bodies.load()
+    for brand, model, body in [('TOYOTA', 'HILUX', 'pickup'), ('TOYOTA', 'COROLLA', 'sedan'), ('KIA', 'SPORTAGE', 'suv'),
+                               ('KIA', 'PICANTO', 'hatchback'), ('HYUNDAI', 'H1', 'van')]:
+        assert known[brand][model] == body, model
 
 
 def test_argentinian_rows_split_in_two_lines(monkeypatch):

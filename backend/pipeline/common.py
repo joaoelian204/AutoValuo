@@ -8,7 +8,7 @@ import unicodedata
 
 import pandas as pd
 
-COLUMNS = ["brand", "model", "version", "year", "price", "engine", "fuel", "gearbox", "awd"]
+COLUMNS = ["brand", "model", "version", "year", "price", "engine", "fuel", "gearbox", "awd", "body"]
 MIN_YEAR = 1995  # older cars are priced as classics, by their condition
 
 BRAND_ALIASES = {
@@ -145,7 +145,7 @@ def finish(rows: pd.DataFrame, max_year: int) -> pd.DataFrame:
     group = ["brand", "model", "version", "year"]
     rows = rows.sort_values("price")
     groups = rows.groupby(group, sort=True)
-    middle = groups[["engine", "fuel", "gearbox"]].first()
+    middle = groups[["engine", "fuel", "gearbox", "body"]].first()
     middle["price"] = groups["price"].median()
     middle["awd"] = groups["awd"].max()
     middle = middle.reset_index()
